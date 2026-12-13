@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dnd-tunes</title>
+<style>
+:root{
+  --bg:#14120f; --panel:#1d1a16; --panel2:#25211c; --line:#3a332a; --text:#ece4d6; --muted:#a39886;
+  --gold:#d8a64a; --gold2:#f0c46a; --green:#6fbf73; --red:#d9645a; --blue:#78a9d9; --violet:#b28be0;
+  --radius:10px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;align-items:center;gap:18px;padding:14px 22px;border-bottom:1px solid var(--line);background:linear-gradient(#1b1814,#16130f)}
+h1{margin:0;font:600 20px/1 Georgia,"Times New Roman",serif;letter-spacing:.5px;color:var(--gold2)}
+h1 span{color:var(--muted);font:400 13px system-ui;margin-left:8px;letter-spacing:0}
+.stats{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.pill{background:var(--panel2);border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px;color:var(--muted)}
+.pill b{color:var(--text);font-weight:600}
+.pill.warn b{color:var(--gold2)} .pill.ok b{color:var(--green)} .pill.bad b{color:var(--red)}
+nav{display:flex;gap:2px;padding:0 22px;border-bottom:1px solid var(--line);background:#17140f}
+nav button{background:none;border:0;color:var(--muted);padding:11px 14px;font:inherit;cursor:pointer;border-bottom:2px solid transparent}
+nav button.on{color:var(--gold2);border-bottom-color:var(--gold)}
+nav button .n{background:var(--gold);color:#1a1408;border-radius:99px;padding:0 6px;font-size:11px;margin-left:6px;font-weight:700}
+main{padding:20px 22px;max-width:1280px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+.card h3{margin:0 0 4px;font:600 15px Georgia,serif}
+.muted{color:var(--muted)} .small{font-size:12px}
+button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:6px 11px;font:inherit;font-size:13px;cursor:pointer}
+button.b:hover{border-color:var(--gold)}
+button.primary{background:var(--gold);color:#1a1408;border-color:var(--gold);font-weight:600}
+button.primary:hover{background:var(--gold2)}
+button.danger{color:var(--red)} button.okb{color:var(--green)}
+button:disabled{opacity:.5;cursor:default}
+input,select{background:#100e0b;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:6px 9px;font:inherit;font-size:13px}
+input:focus,select:focus{outline:1px solid var(--gold);border-color:var(--gold)}
+.badge{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;border-radius:5px;padding:1px 7px}
+.live{background:#1f3a22;color:var(--green)} .draft{background:#2e2a22;color:var(--muted)}
+.tag{display:inline-flex;align-items:center;gap:4px;border-radius:6px;padding:1px 7px;margin:2px 3px 2px 0;font-size:12px;background:#2b261f;border:1px solid var(--line)}
+.tag.pending{border-style:dashed;color:var(--gold2)}
+.tag[data-cat=mood]{background:#2a2235} .tag[data-cat=setting]{background:#1f2c33} .tag[data-cat=use]{background:#33241f}
+.tag[data-cat=intensity]{background:#352a1a} .tag[data-cat=vibe]{background:#23302a} .tag[data-cat=vocals],.tag[data-cat=tempo]{background:#262626}
+.tag button{background:none;border:0;cursor:pointer;padding:0 1px;font-size:13px;line-height:1}
+.tag .y{color:var(--green)} .tag .x{color:var(--red)}
+.src{font-size:10px;color:var(--muted);text-transform:uppercase}
+table{width:100%;border-collapse:collapse}
+td,th{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500;font-size:12px}
+tr:hover td{background:#1a1713}
+.t-name{font-weight:600} .t-art{color:var(--muted);font-size:12px}
+.feat{font-size:11px;color:var(--blue)} .clu{font-size:11px;color:var(--violet)}
+.sec{margin:22px 0 10px;font:600 13px system-ui;letter-spacing:.6px;text-transform:uppercase;color:var(--muted)}
+.toast{position:fixed;right:18px;bottom:18px;background:var(--panel2);border:1px solid var(--gold);padding:10px 14px;border-radius:9px;max-width:420px;box-shadow:0 8px 30px #0008;display:none}
+.toast.err{border-color:var(--red)}
+.bar{height:5px;background:#2b261f;border-radius:3px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--gold)}
+.empty{padding:30px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:var(--radius)}
+.tracks{margin-top:10px;max-height:340px;overflow:auto;border-top:1px solid var(--line)}
+.tracks div{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #2a251f;font-size:13px}
+label.chk{display:flex;gap:6px;align-items:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>dnd-tunes <span>scene music library</span></h1>
+  <div class="stats" id="stats"></div>
+</header>
+<nav id="nav">
+  <button data-tab="scenes" class="on">Scenes</button>
+  <button data-tab="review">Review tags</button>
+  <button data-tab="library">Library</button>
+  <button data-tab="clusters">Clusters</button>
+  <button data-tab="sources">Spotify &amp; analysis</button>
+</nav>
+<main id="main"></main>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let TAB = "scenes", STATUS = {}, openScene = null;
+
+async function api(tool, args = {}) {
+  const r = await fetch("/api/" + tool, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(args)});
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error);
+  return j.result;
+}
+function toast(msg, err) {
+  const t = $("#toast"); t.textContent = msg; t.className = "toast" + (err ? " err" : ""); t.style.display = "block";
+  clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", err ? 7000 : 3500);
+}
+async function act(btn, fn) {
+  if (btn) btn.disabled = true;
+  try { await fn(); } catch (e) { toast(e.message, true); } finally { if (btn) btn.disabled = false; }
+}
+function tagChip(t, pending, extra = "") {
+  const cat = t.split(":")[0];
+  return `<span class="tag${pending ? " pending" : ""}" data-cat="${esc(cat)}">${esc(t)}${extra}</span>`;
+}
+function tagList(s) {
+  return (s || "").split(" ").filter(Boolean).map(t => t.endsWith("?") ? tagChip(t.slice(0, -1), true) : tagChip(t)).join("");
+}
+const fmtMin = ms => Math.round(ms / 60000) + " min";
+
+async function refreshStatus() {
+  STATUS = await api("status");
+  const s = STATUS;
+  $("#stats").innerHTML = [
+    `<span class="pill ${s.spotify_logged_in ? "ok" : "bad"}">Spotify <b>${s.spotify_logged_in ? "connected" : "not logged in"}</b></span>`,
+    `<span class="pill">tracks <b>${s.tracks}</b></span>`,
+    `<span class="pill">scenes <b>${s.scenes_draft + s.scenes_live}</b> · live <b>${s.scenes_live}</b></span>`,
+    `<span class="pill ${s.pending_tag_proposals ? "warn" : ""}">to review <b>${s.pending_tag_proposals}</b></span>`,
+    `<span class="pill ${s.untagged_tracks ? "warn" : ""}">untagged <b>${s.untagged_tracks}</b></span>`,
+  ].join("");
+  document.querySelector('[data-tab=review]').innerHTML = "Review tags" + (s.pending_tag_proposals ? `<span class="n">${s.pending_tag_proposals}</span>` : "");
+}
+
+// ---------------- Scenes ----------------
+async function viewScenes() {
+  const scenes = await api("list_scenes");
+  const live = scenes.filter(s => s.state === "live"), draft = scenes.filter(s => s.state === "draft");
+  const card = s => `
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h3>${esc(s.name)}</h3><span class="badge ${s.state}">${s.state}</span></div>
+      <div class="muted small">${s.tracks} track${s.tracks === 1 ? "" : "s"}${s.description ? " · " + esc(s.description) : ""}</div>
+      <div class="row" style="margin-top:10px">
+        <button class="b ${s.state === "draft" ? "primary" : ""}" data-push="${esc(s.name)}">${s.state === "draft" ? "Create on Spotify" : "Sync to Spotify"}</button>
+        ${s.state === "live" ? `<button class="b danger" data-retire="${esc(s.name)}">Remove from Spotify</button>` : `<button class="b danger" data-del="${esc(s.name)}">Delete</button>`}
+        <button class="b" data-open="${esc(s.name)}">${openScene === s.name ? "Hide" : "Tracks"}</button>
+      </div>
+      ${openScene === s.name ? `<div class="tracks" id="scene-tracks">loading…</div>` : ""}
+    </div>`;
+  $("#main").innerHTML = `
+    <div class="row" style="justify-content:space-between">
+      <div class="row"><input id="newname" placeholder="New scene name" style="width:220px"><input id="newdesc" placeholder="Description (optional)" style="width:280px"><button class="b" id="create">Create draft</button></div>
+      ${live.length ? `<button class="b danger" id="retireall">Remove all ${live.length} live from Spotify</button>` : ""}
+    </div>
+    <div class="sec">On Spotify now (${live.length})</div>
+    ${live.length ? `<div class="grid">${live.map(card).join("")}</div>` : `<div class="empty">Nothing live. Push the scenes you need before a session.</div>`}
+    <div class="sec">Drafts in your library (${draft.length})</div>
+    ${draft.length ? `<div class="grid">${draft.map(card).join("")}</div>` : `<div class="empty">No drafts yet. Ask Claude to build one, or import playlists.</div>`}`;
+  if (openScene) {
+    const sc = await api("get_scene", {scene: openScene});
+    $("#scene-tracks").innerHTML = sc.tracks.length ? sc.tracks.map(t => `
+      <div><span><span class="t-name">${esc(t.name)}</span> <span class="t-art">${esc(t.artist)}</span><br>${tagList(t.tags)}</span>
+      <button class="b danger" data-rm="${esc(t.uri)}" title="Remove from scene">✕</button></div>`).join("") : `<div class="muted">empty</div>`;
+  }
+}
+async function onScenesClick(e) {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.id === "create") return act(b, async () => { await api("create_scene", {name: $("#newname").value, description: $("#newdesc").value}); toast("Draft created"); render(); });
+  if (b.id === "retireall") return act(b, async () => {
+    if (!confirm("Remove every live scene playlist from Spotify? They stay here as drafts.")) return;
+    const live = (await api("list_scenes", {state: "live"})).map(s => s.name);
+    await api("retire_scene", {scenes: live}); toast(`Removed ${live.length} playlists from Spotify`); render();
+  });
+  if (b.dataset.push) return act(b, async () => { const r = await api("push_scene", {scene: b.dataset.push}); toast((r.created ? "Created " : "Synced ") + r.scene + ` (${r.tracks} tracks)`); render(); });
+  if (b.dataset.retire) return act(b, async () => { await api("retire_scene", {scene: b.dataset.retire}); toast("Removed from Spotify; kept as draft"); render(); });
+  if (b.dataset.del) return act(b, async () => { if (!confirm(`Delete draft "${b.dataset.del}"? Tracks and tags are kept.`)) return; await api("delete_scene", {scene: b.dataset.del}); toast("Deleted"); render(); });
+  if (b.dataset.open) { openScene = openScene === b.dataset.open ? null : b.dataset.open; return render(); }
+  if (b.dataset.rm) return act(b, async () => { await api("remove_from_scene", {scene: openScene, uris: [b.dataset.rm]}); render(); });
+}
+
+// ---------------- Review ----------------
+let reviewSource = "";
+async function viewReview() {
+  const r = await api("pending_tags", {limit: 300, source: reviewSource || undefined});
+  const sources = ["", "claude", "features", "audio", "cluster"];
+  $("#main").innerHTML = `
+    <div class="row" style="justify-content:space-between">
+      <div class="row">
+        <span class="muted">Proposed by</span>
+        <select id="srcsel">${sources.map(s => `<option value="${s}" ${s === reviewSource ? "selected" : ""}>${s || "anyone"}</option>`).join("")}</select>
+      </div>
+      <div class="row">
+        <button class="b okb" id="appall">✓ Approve all shown</button>
+        <button class="b danger" id="rejall">✕ Reject all shown</button>
+      </div>
+    </div>
+    <div class="sec">By tag: approve or reject a whole tag in one click</div>
+    <div>${r.by_tag.filter(t => !reviewSource || t.source === reviewSource).slice(0, 60).map(t =>
+      tagChip(t.tag, true, ` <span class="src">${esc(t.source)} ×${t.count}</span><button class="y" title="approve all" data-at="${esc(t.tag)}" data-as="${esc(t.source)}">✓</button><button class="x" title="reject all" data-rt="${esc(t.tag)}" data-as="${esc(t.source)}">✕</button>`)).join("") || `<span class="muted">nothing pending</span>`}</div>
+    <div class="sec">By track (${r.tracks.length})</div>
+    ${r.tracks.length ? `<table><tr><th style="width:32%">Track</th><th>Proposed</th><th style="width:22%">Already approved</th><th></th></tr>
+      ${r.tracks.map(t => `<tr>
+        <td><div class="t-name">${esc(t.name)}</div><div class="t-art">${esc(t.artist)}</div></td>
+        <td>${t.pending.map(p => tagChip(p.tag, true, ` <span class="src">${esc(p.source)}</span><button class="y" data-a1="${esc(p.tag)}" data-u="${esc(t.uri)}">✓</button><button class="x" data-r1="${esc(p.tag)}" data-u="${esc(t.uri)}">✕</button>`)).join("")}</td>
+        <td>${tagList(t.approved)}</td>
+        <td style="white-space:nowrap"><button class="b okb" data-atrack="${esc(t.uri)}">✓ all</button></td></tr>`).join("")}</table>`
+      : `<div class="empty">All caught up. New proposals appear here when Claude or the analyzers suggest tags.</div>`}`;
+  $("#srcsel").onchange = e => { reviewSource = e.target.value; render(); };
+}
+async function onReviewClick(e) {
+  const b = e.target.closest("button"); if (!b) return;
+  const src = reviewSource || undefined, d = b.dataset;
+  const done = async (p) => { const r = await p; toast(r.approved !== undefined ? `Approved ${r.approved}` : `Rejected ${r.rejected}`); render(); };
+  if (b.id === "appall") return act(b, () => done(api("approve_tags", {source: src})));
+  if (b.id === "rejall") return act(b, async () => { if (confirm("Reject every pending tag shown?")) await done(api("reject_tags", {source: src})); });
+  if (d.at) return act(b, () => done(api("approve_tags", {tags: [d.at], source: d.as})));
+  if (d.rt) return act(b, () => done(api("reject_tags", {tags: [d.rt], source: d.as})));
+  if (d.a1) return act(b, () => done(api("approve_tags", {tags: [d.a1], uris: [d.u]})));
+  if (d.r1) return act(b, () => done(api("reject_tags", {tags: [d.r1], uris: [d.u]})));
+  if (d.atrack) return act(b, () => done(api("approve_tags", {uris: [d.atrack]})));
+}
+
+// ---------------- Library ----------------
+let LQ = {all: "", any: "", none: "", text: "", energy_max: "", include_pending: false}, lastRows = [];
+async function viewLibrary() {
+  const split = s => s.split(/[,\s]+/).filter(Boolean);
+  const q = {all: split(LQ.all), any: split(LQ.any), none: split(LQ.none), text: LQ.text, include_pending: LQ.include_pending, limit: 200};
+  if (LQ.energy_max !== "") q.energy_max = +LQ.energy_max;
+  const [rows, scenes] = await Promise.all([api("find_tracks", q), api("list_scenes")]);
+  lastRows = rows;
+  $("#main").innerHTML = `
+    <div class="card"><div class="row">
+      <input id="q-all" placeholder="has all: setting:crypt" value="${esc(LQ.all)}" style="width:200px">
+      <input id="q-any" placeholder="any of: mood:eerie mood:ominous" value="${esc(LQ.any)}" style="width:230px">
+      <input id="q-none" placeholder="none of: vocals:yes" value="${esc(LQ.none)}" style="width:160px">
+      <input id="q-text" placeholder="title / artist" value="${esc(LQ.text)}" style="width:150px">
+      <input id="q-emax" placeholder="energy ≤" value="${esc(LQ.energy_max)}" style="width:80px">
+      <label class="chk"><input type="checkbox" id="q-pend" ${LQ.include_pending ? "checked" : ""}> use pending tags</label>
+      <button class="b primary" id="search">Search</button>
+    </div><div class="muted small" style="margin-top:6px">Wildcards work: <code>setting:*</code>, <code>mood:e*</code></div></div>
+    <div class="row" style="margin:14px 0">
+      <span class="muted">${rows.length} tracks</span>
+      <input id="bulk-tag" placeholder="tag to add to all shown" style="width:200px"><button class="b" id="bulk-add">Tag all</button>
+      <select id="bulk-scene"><option value="">add all shown to scene…</option>${scenes.map(s => `<option>${esc(s.name)}</option>`).join("")}</select>
+    </div>
+    ${rows.length ? `<table><tr><th style="width:28%">Track</th><th>Tags</th><th style="width:20%">Sound</th><th></th></tr>
+    ${rows.map(t => `<tr>
+      <td><div class="t-name">${esc(t.name)}</div><div class="t-art">${esc(t.artist)}</div>${t.scenes ? `<div class="small muted">in: ${esc(t.scenes)}</div>` : ""}</td>
+      <td>${tagList(t.tags) || '<span class="muted small">no tags</span>'}</td>
+      <td>${t.features ? `<div class="feat">${esc(t.features)}</div>` : ""}${t.cluster ? `<div class="clu">cluster ${esc(t.cluster)}</div>` : ""}</td>
+      <td style="white-space:nowrap"><button class="b" data-sim="${esc(t.uri)}" title="find tracks that sound like this">Similar</button></td></tr>`).join("")}</table>`
+    : `<div class="empty">No matches. Approved tags only, unless "use pending tags" is ticked.</div>`}`;
+  $("#bulk-scene").onchange = e => act(null, async () => {
+    if (!e.target.value) return;
+    const r = await api("add_to_scene", {scene: e.target.value, uris: lastRows.map(t => t.uri)}); toast(`Added ${r.added} to ${e.target.value}`);
+  });
+}
+async function onLibraryClick(e) {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.id === "search") {
+    LQ = {all: $("#q-all").value, any: $("#q-any").value, none: $("#q-none").value, text: $("#q-text").value, energy_max: $("#q-emax").value, include_pending: $("#q-pend").checked};
+    return render();
+  }
+  if (b.id === "bulk-add") return act(b, async () => {
+    const tag = $("#bulk-tag").value.trim(); if (!tag) return;
+    const r = await api("user_tag", {uris: lastRows.map(t => t.uri), tags: [tag]}); toast(`Tagged ${r.tagged}`); render();
+  });
+  if (b.dataset.sim) return act(b, async () => {
+    const r = await api("similar_tracks", {uris: [b.dataset.sim], limit: 25});
+    lastRows = r.tracks; toast(`Similar by ${r.method}`);
+    const tb = $("#main table"); if (!tb) return;
+    tb.innerHTML = `<tr><th>Sounds like the selected track (${esc(r.method)})</th><th>Tags</th><th>Sound</th><th></th></tr>` + r.tracks.map(t => `<tr>
+      <td><div class="t-name">${esc(t.name)}</div><div class="t-art">${esc(t.artist)}</div></td><td>${tagList(t.tags)}</td>
+      <td>${t.features ? `<div class="feat">${esc(t.features)}</div>` : ""}${t.cluster ? `<div class="clu">cluster ${esc(t.cluster)}</div>` : ""}</td>
+      <td><button class="b" data-sim="${esc(t.uri)}">Similar</button></td></tr>`).join("");
+  });
+}
+
+// ---------------- Clusters ----------------
+async function viewClusters() {
+  const cl = await api("list_clusters", {sample: 6});
+  $("#main").innerHTML = `
+    <div class="row"><span class="muted">Group the library by how it sounds.</span>
+      <input id="k" placeholder="clusters (auto)" style="width:120px"><button class="b primary" id="run">${cl.length ? "Re-run" : "Discover clusters"}</button>
+      ${cl.length ? `<span class="muted small">based on ${esc(cl[0].space)} · re-running replaces labels</span>` : ""}</div>
+    <div class="sec">${cl.length} clusters</div>
+    ${cl.length ? `<div class="grid">${cl.map(c => `
+      <div class="card">
+        <div class="row" style="justify-content:space-between"><h3>#${c.cluster} ${esc(c.label) || '<span class="muted">unnamed</span>'}</h3><span class="muted small">${c.size} track${c.size === 1 ? "" : "s"}</span></div>
+        ${c.avg_features ? `<div class="feat">${esc(c.avg_features)}</div>` : ""}
+        <div style="margin:6px 0">${c.top_tags.map(t => { const [tag, n] = t.split(" "); return tagChip(tag, false, ` <span class="src">${n}</span>`); }).join("")}</div>
+        <div class="small">${c.closest_to_center.map(s => `<div>♪ ${esc(s)}</div>`).join("")}</div>
+        <div class="row" style="margin-top:10px">
+          <input data-lab="${c.cluster}" placeholder="name" value="${esc(c.label)}" style="width:110px">
+          <input data-tags="${c.cluster}" placeholder="tags for all members" style="flex:1;min-width:120px">
+          <button class="b" data-label="${c.cluster}">Save</button>
+          <button class="b" data-show="${c.cluster}">Open</button>
+        </div>
+      </div>`).join("")}</div>` : `<div class="empty">No clusters yet. Run "Spotify &amp; analysis" first so tracks have sound data.</div>`}`;
+}
+async function onClustersClick(e) {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.id === "run") return act(b, async () => { const k = +$("#k").value; const r = await api("discover_clusters", k ? {k} : {}); toast(`${r.k} clusters from ${r.tracks} tracks (${r.space})`); render(); });
+  if (b.dataset.label) return act(b, async () => {
+    const id = +b.dataset.label;
+    const tags = document.querySelector(`[data-tags="${id}"]`).value.split(/[,\s]+/).filter(Boolean);
+    const r = await api("label_cluster", {cluster: id, label: document.querySelector(`[data-lab="${id}"]`).value, tags});
+    toast(`Saved. ${r.tags_proposed} tag proposals sent to Review`); render();
+  });
+  if (b.dataset.show) { LQ = {all: "", any: "", none: "", text: "", energy_max: "", include_pending: true}; TAB = "library"; setTab();
+    const rows = await api("find_tracks", {cluster: +b.dataset.show, include_pending: true, limit: 300}); await viewLibrary();
+    lastRows = rows; $("#main table") && ($("#main table").outerHTML = `<table>${rows.map(t => `<tr><td><div class="t-name">${esc(t.name)}</div><div class="t-art">${esc(t.artist)}</div></td><td>${tagList(t.tags)}</td><td>${t.features ? `<div class="feat">${esc(t.features)}</div>` : ""}</td><td><button class="b" data-sim="${esc(t.uri)}">Similar</button></td></tr>`).join("")}</table>`); }
+}
+
+// ---------------- Sources ----------------
+async function viewSources() {
+  const s = STATUS, pct = (a, b) => b ? Math.round(100 * a / b) : 0;
+  $("#main").innerHTML = `
+    <div class="grid">
+      <div class="card"><h3>1 · Audio features</h3><div class="muted small">Energy, mood, tempo from ReccoBeats. Fast web lookup.</div>
+        <div class="bar"><i style="width:${pct(s.tracks - s.tracks_needing_feature_lookup, s.tracks)}%"></i></div>
+        <div class="small muted">${s.tracks_with_features} with features · ${s.tracks_needing_feature_lookup} not looked up</div>
+        <div class="row" style="margin-top:10px"><button class="b primary" id="enrich" ${s.tracks_needing_feature_lookup ? "" : "disabled"}>Fetch features</button></div></div>
+      <div class="card"><h3>2 · Listen with local AI</h3><div class="muted small">Analyzes 30 s previews on this machine (~1 s per track).</div>
+        <div class="bar"><i style="width:${pct(s.tracks - s.tracks_needing_audio_analysis, s.tracks)}%"></i></div>
+        <div class="small muted">${s.tracks_audio_analyzed} analyzed · ${s.tracks_needing_audio_analysis} to go${s.audio_analyzer_installed ? "" : " · <b style='color:var(--gold2)'>run <code>dnd-tunes setup-analyzer</code> once</b>"}</div>
+        <div class="row" style="margin-top:10px"><button class="b primary" id="analyze" ${s.audio_analyzer_installed && s.tracks_needing_audio_analysis ? "" : "disabled"}>Analyze next 50</button></div></div>
+      <div class="card"><h3>3 · Clusters</h3><div class="muted small">Group by sound, name the groups, and the names become tags.</div>
+        <div class="small muted" style="margin-top:12px">${s.clusters} clusters</div>
+        <div class="row" style="margin-top:10px"><button class="b" id="goclusters">Open clusters</button></div></div>
+    </div>
+    <div class="sec">Your Spotify playlists</div>
+    <div id="pl">${s.spotify_logged_in ? `<button class="b" id="loadpl">Load playlists</button>` : `<div class="empty">Run <code>dnd-tunes login --client-id &lt;ID&gt;</code> in a terminal first.</div>`}</div>`;
+}
+async function onSourcesClick(e) {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.id === "enrich") return act(b, async () => { b.textContent = "Fetching…"; const r = await api("enrich_features"); toast(`Found ${r.found}/${r.looked_up} · ${r.tags_proposed} tags proposed`); render(); });
+  if (b.id === "analyze") return act(b, async () => { b.textContent = "Listening…"; const r = await api("analyze_audio", {limit: 50}); toast(`Analyzed ${r.analyzed}, no preview ${r.no_preview}, failed ${r.failed} · ${r.remaining} left`); render(); });
+  if (b.id === "goclusters") { TAB = "clusters"; return render(); }
+  if (b.id === "loadpl") return act(b, async () => {
+    const pl = await api("list_spotify_playlists");
+    $("#pl").innerHTML = `<div class="row" style="margin-bottom:10px"><button class="b primary" id="imp">Import selected</button>
+      <label class="chk"><input type="checkbox" id="imp-retire"> remove from Spotify after import</label></div>
+      <table><tr><th></th><th>Playlist</th><th>Tracks</th><th></th></tr>${pl.map(p => `<tr><td><input type="checkbox" value="${esc(p.id)}" ${p.managed ? "disabled" : ""}></td>
+      <td>${esc(p.name)}</td><td>${p.tracks ?? ""}</td><td>${p.managed ? '<span class="badge live">in library</span>' : ""}</td></tr>`).join("")}</table>`;
+  });
+  if (b.id === "imp") return act(b, async () => {
+    const ids = [...document.querySelectorAll("#pl input[type=checkbox][value]:checked")].map(x => x.value);
+    if (!ids.length) return toast("Select playlists first", true);
+    const retire = $("#imp-retire").checked;
+    if (retire && !confirm(`Import ${ids.length} playlists and remove them from Spotify?`)) return;
+    const r = await api("import_playlists", {playlists: ids, retire_from_spotify: retire});
+    toast(`Imported ${r.length} scenes (${r.reduce((a, x) => a + x.tracks, 0)} tracks)`); render();
+  });
+}
+
+// ---------------- shell ----------------
+const VIEWS = {scenes: [viewScenes, onScenesClick], review: [viewReview, onReviewClick], library: [viewLibrary, onLibraryClick], clusters: [viewClusters, onClustersClick], sources: [viewSources, onSourcesClick]};
+function setTab() { document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === TAB)); }
+async function render() {
+  setTab();
+  try { await refreshStatus(); await VIEWS[TAB][0](); } catch (e) { $("#main").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+$("#nav").onclick = e => { const b = e.target.closest("button"); if (b) { TAB = b.dataset.tab; render(); } };
+$("#main").onclick = e => VIEWS[TAB][1](e);
+$("#main").onkeydown = e => { if (e.key === "Enter" && TAB === "library" && e.target.tagName === "INPUT") $("#search")?.click(); };
+render();
+</script>
+</body>
+</html>
