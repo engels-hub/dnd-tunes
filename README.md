@@ -15,6 +15,14 @@ Scene playlists for a D&D campaign, without drowning your Spotify in them.
 
 ![Scene page](docs/screenshots/2-scene.png)
 
+## Why
+
+- Declutters your Spotify page
+- Allows better clustering of music (intensity, mood, tempo and other tags)
+- Thinner client, takes less space and works faster
+- Better Agent integration
+- Speeds up prep
+
 ## Requirements
 
 - Linux x86-64 (the audio AI's `essentia-tensorflow` is x86-64 only; everything else is portable)
