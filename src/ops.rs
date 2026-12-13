@@ -86,10 +86,11 @@ fn uris(a: &Value, k: &str) -> Result<Vec<String>, String> {
 // ---------- shared helpers ----------
 fn upsert_track(db: &Connection, t: &Track) -> Result<(), String> {
     db.execute(
-        "INSERT INTO tracks(uri,name,artist,album,duration_ms,isrc) VALUES(?1,?2,?3,?4,?5,?6)
+        "INSERT INTO tracks(uri,name,artist,album,duration_ms,isrc,image) VALUES(?1,?2,?3,?4,?5,?6,?7)
          ON CONFLICT(uri) DO UPDATE SET name=excluded.name, artist=excluded.artist, album=excluded.album,
-           duration_ms=excluded.duration_ms, isrc=coalesce(excluded.isrc, tracks.isrc)",
-        params![t.uri, t.name, t.artist, t.album, t.duration_ms, t.isrc],
+           duration_ms=excluded.duration_ms, isrc=coalesce(excluded.isrc, tracks.isrc),
+           image=CASE WHEN coalesce(excluded.image,'')<>'' THEN excluded.image ELSE tracks.image END",
+        params![t.uri, t.name, t.artist, t.album, t.duration_ms, t.isrc, t.image],
     ).map_err(e)?;
     Ok(())
 }
@@ -102,6 +103,19 @@ fn propose(db: &Connection, uri: &str, tag: &str, source: &str) -> Result<usize,
 fn scene_id(db: &Connection, name: &str) -> Result<i64, String> {
     db.query_row("SELECT id FROM scenes WHERE name=?1 COLLATE NOCASE", [name], |r| r.get(0))
         .map_err(|_| format!("no scene named '{name}'"))
+}
+
+/// Up to four distinct album covers in playlist order (Spotify-style mosaic).
+fn scene_images(db: &Connection, id: i64) -> Vec<String> {
+    let Ok(mut st) = db.prepare_cached("SELECT t.image FROM scene_tracks st JOIN tracks t ON t.uri=st.uri WHERE st.scene_id=?1 AND coalesce(t.image,'')<>'' ORDER BY st.pos") else { return vec![] };
+    let mut out: Vec<String> = vec![];
+    if let Ok(rows) = st.query_map([id], |r| r.get::<_, String>(0)) {
+        for img in rows.flatten() {
+            if !out.contains(&img) { out.push(img); }
+            if out.len() == 4 { break; }
+        }
+    }
+    out
 }
 
 fn scene_uris(db: &Connection, id: i64) -> Result<Vec<String>, String> {
@@ -127,7 +141,7 @@ fn track_rows(db: &Connection, where_sql: &str, p: Vec<Sql>, min_status: i64, li
            (SELECT group_concat(s.name, ' | ') FROM scene_tracks st JOIN scenes s ON s.id=st.scene_id WHERE st.uri=t.uri),
            (SELECT printf('energy %.2f, valence %.2f, %d bpm, instrumental %.2f', energy, valence, tempo, instrumentalness) FROM features WHERE uri=t.uri AND found=1),
            (SELECT c.id || CASE WHEN c.label<>'' THEN ' ' || c.label ELSE '' END FROM track_cluster tc JOIN clusters c ON c.id=tc.cluster WHERE tc.uri=t.uri),
-           t.album, t.duration_ms
+           t.album, t.duration_ms, nullif(t.image,'')
          FROM tracks t WHERE {where_sql} ORDER BY t.artist, t.name LIMIT {limit}"
     );
     let mut st = db.prepare(&sql).map_err(e)?;
@@ -135,7 +149,7 @@ fn track_rows(db: &Connection, where_sql: &str, p: Vec<Sql>, min_status: i64, li
         Ok(json!({"uri": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "artist": r.get::<_, String>(2)?,
                   "tags": r.get::<_, Option<String>>(3)?.unwrap_or_default(), "scenes": r.get::<_, Option<String>>(4)?.unwrap_or_default(),
                   "features": r.get::<_, Option<String>>(5)?, "cluster": r.get::<_, Option<String>>(6)?,
-                  "album": r.get::<_, String>(7)?, "duration_ms": r.get::<_, i64>(8)?}))
+                  "album": r.get::<_, String>(7)?, "duration_ms": r.get::<_, i64>(8)?, "image": r.get::<_, Option<String>>(9)?}))
     }).map_err(e)?.collect::<Result<Vec<_>, _>>().map_err(e)?;
     Ok(json!(rows))
 }
@@ -174,6 +188,7 @@ pub fn call(c: &mut Ctx, name: &str, a: &Value) -> R {
         }
         "similar_tracks" => similar(c, a),
         "enrich_features" => enrich_features(c, a),
+        "fetch_artwork" => fetch_artwork(c, a),
         "analyze_audio" => analyze_audio(c, a),
         "discover_clusters" => discover_clusters(c, a),
         "list_clusters" => list_clusters(c, a),
@@ -235,6 +250,8 @@ fn status(c: &mut Ctx) -> R {
         "scenes_draft": n("SELECT count(*) FROM scenes WHERE spotify_id IS NULL"),
         "scenes_live": n("SELECT count(*) FROM scenes WHERE spotify_id IS NOT NULL"),
         "tracks_with_features": n("SELECT count(*) FROM features WHERE found=1"),
+        "tracks_with_artwork": n("SELECT count(*) FROM tracks WHERE coalesce(image,'')<>''"),
+        "tracks_needing_artwork": n("SELECT count(*) FROM tracks WHERE image IS NULL"),
         "tracks_needing_feature_lookup": n("SELECT count(*) FROM tracks t WHERE NOT EXISTS(SELECT 1 FROM features f WHERE f.uri=t.uri)"),
         "tracks_audio_analyzed": n("SELECT count(*) FROM audio WHERE ok=1"),
         "tracks_needing_audio_analysis": n("SELECT count(*) FROM tracks t WHERE NOT EXISTS(SELECT 1 FROM audio x WHERE x.uri=t.uri)"),
@@ -424,6 +441,32 @@ fn enrich_features(c: &mut Ctx, a: &Value) -> R {
     Ok(json!({"looked_up": todo.len(), "found": found.len(), "tags_proposed": proposed}))
 }
 
+// ---------- album art ----------
+/// Fill in missing covers: Spotify track objects first (when logged in), then Deezer.
+fn fetch_artwork(c: &mut Ctx, a: &Value) -> R {
+    let lim = a["limit"].as_i64().unwrap_or(2000);
+    let todo: Vec<(String, Option<String>, String, String)> = c.db.prepare(
+        "SELECT uri, isrc, artist, name FROM tracks WHERE image IS NULL LIMIT ?1").map_err(e)?
+        .query_map([lim], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(e)?.filter_map(Result::ok).collect();
+    if todo.is_empty() { return Ok(json!({"looked_up": 0, "found": 0})); }
+    let mut found = std::collections::HashMap::new();
+    let ids: Vec<String> = todo.iter().map(|t| t.0.trim_start_matches("spotify:track:").to_string()).collect();
+    if let Ok(sp) = c.sp() {
+        if let Ok(ts) = sp.tracks(&ids) { for t in ts { if let Some(i) = t.image { found.insert(t.uri, i); } } }
+    }
+    let mut from_deezer = 0;
+    for (uri, isrc, artist, name) in &todo {
+        if found.contains_key(uri) { continue; }
+        if let Some(img) = enrich::deezer_cover(isrc.as_deref(), artist, name) { found.insert(uri.clone(), img); from_deezer += 1; }
+    }
+    let tx = c.db.unchecked_transaction().map_err(e)?;
+    for (uri, ..) in &todo {
+        tx.execute("UPDATE tracks SET image=?1 WHERE uri=?2", params![found.get(uri).map(String::as_str).unwrap_or(""), uri]).map_err(e)?;
+    }
+    tx.commit().map_err(e)?;
+    Ok(json!({"looked_up": todo.len(), "found": found.len(), "from_deezer": from_deezer}))
+}
+
 // ---------- Layer 2: local audio analysis ----------
 fn analyze_audio(c: &mut Ctx, a: &Value) -> R {
     let lim = a["limit"].as_i64().unwrap_or(25).clamp(1, 5000);
@@ -525,7 +568,8 @@ fn add_tracks(c: &mut Ctx, a: &Value) -> R {
     for t in items {
         let u = norm_uri(t["uri"].as_str().unwrap_or("")).ok_or_else(|| format!("bad uri {}", t["uri"]))?;
         upsert_track(&tx, &Track { uri: u, name: t["name"].as_str().unwrap_or("?").into(), artist: t["artist"].as_str().unwrap_or("").into(),
-            album: t["album"].as_str().unwrap_or("").into(), duration_ms: t["duration_ms"].as_i64().unwrap_or(0), isrc: t["isrc"].as_str().map(String::from) })?;
+            album: t["album"].as_str().unwrap_or("").into(), duration_ms: t["duration_ms"].as_i64().unwrap_or(0), isrc: t["isrc"].as_str().map(String::from),
+            image: t["image"].as_str().map(String::from) })?;
     }
     tx.commit().map_err(e)?;
     Ok(json!({"added": items.len()}))
@@ -612,19 +656,25 @@ fn get_scene(c: &mut Ctx, a: &Value) -> R {
     let order = scene_uris(&c.db, id)?;
     let mut tv = tracks.as_array().cloned().unwrap_or_default();
     tv.sort_by_key(|t| order.iter().position(|u| Some(u.as_str()) == t["uri"].as_str()).unwrap_or(usize::MAX));
-    Ok(json!({"name": n, "description": d, "state": if sp.is_some() {"live"} else {"draft"}, "spotify_id": sp, "tracks": tv}))
+    Ok(json!({"name": n, "description": d, "state": if sp.is_some() {"live"} else {"draft"}, "spotify_id": sp, "tracks": tv, "images": scene_images(&c.db, id)}))
 }
 
 fn list_scenes(c: &mut Ctx, a: &Value) -> R {
     let f = match s(a, "state") { Some("draft") => "WHERE spotify_id IS NULL", Some("live") => "WHERE spotify_id IS NOT NULL", _ => "" };
     let mut st = c.db.prepare(&format!(
-        "SELECT s.name, s.description, s.spotify_id, (SELECT count(*) FROM scene_tracks WHERE scene_id=s.id),
+        "SELECT s.name, s.description, s.spotify_id, (SELECT count(*) FROM scene_tracks WHERE scene_id=s.id), s.id,
            (SELECT coalesce(sum(t.duration_ms),0) FROM scene_tracks st JOIN tracks t ON t.uri=st.uri WHERE st.scene_id=s.id)
          FROM scenes s {f} ORDER BY s.name COLLATE NOCASE")).map_err(e)?;
     let rows = st.query_map([], |r| Ok(json!({"name": r.get::<_, String>(0)?, "description": r.get::<_, String>(1)?,
         "state": if r.get::<_, Option<String>>(2)?.is_some() {"live"} else {"draft"}, "spotify_id": r.get::<_, Option<String>>(2)?,
-        "tracks": r.get::<_, i64>(3)?, "duration_ms": r.get::<_, i64>(4)?})))
+        "tracks": r.get::<_, i64>(3)?, "id": r.get::<_, i64>(4)?, "duration_ms": r.get::<_, i64>(5)?})))
         .map_err(e)?.collect::<Result<Vec<_>, _>>().map_err(e)?;
+    let rows: Vec<Value> = rows.into_iter().map(|mut v| {
+        let id = v["id"].as_i64().unwrap_or(0);
+        v["images"] = json!(scene_images(&c.db, id));
+        v.as_object_mut().map(|o| o.remove("id"));
+        v
+    }).collect();
     Ok(json!(rows))
 }
 

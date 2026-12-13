@@ -60,6 +60,7 @@ fn tools() -> Value {
         t("add_tracks", "Add tracks to the library you already know metadata for.", json!({"tracks": {"type": "array", "items": {"type": "object", "properties": {"uri": str_, "name": str_, "artist": str_, "album": str_}, "required": ["uri", "name"]}}}), &["tracks"]),
         t("search_spotify", "Search Spotify for tracks (max 10 results). Results are added to the library automatically.", json!({"query": str_, "limit": int}), &["query"]),
         t("enrich_features", "Layer 1: fetch audio features (energy, valence, tempo, instrumentalness...) from ReccoBeats for tracks that lack them, and propose intensity/vocals/tempo/mood tags.", json!({"limit": int}), &[]),
+        t("fetch_artwork", "Fill in missing album art for tracks (Spotify first, then Deezer). Used for scene cover mosaics.", json!({"limit": int}), &[]),
         t("analyze_audio", "Layer 2: run the local audio AI on 30 s previews of not-yet-analyzed tracks (default 25 per call, ~1 s each). Proposes vibe:* and vocals tags and stores sound embeddings. Repeat until remaining=0.", json!({"limit": int}), &[]),
         t("discover_clusters", "Layer 3: k-means cluster the library by sound (audio embeddings, else features). Replaces the previous clustering. Returns per cluster: samples closest to the centre, top tags, average features.", json!({"k": int, "space": {"type": "string", "enum": ["audio", "features"]}, "sample": int}), &[]),
         t("list_clusters", "Show the current clusters (same summary as discover_clusters).", json!({"sample": int}), &[]),

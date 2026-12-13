@@ -47,7 +47,11 @@ svg.i.lg { width: 24px; height: 24px; }
 .lib-item.on .t { color: var(--accent); }
 .lib-item .s { font-size: 13px; color: var(--subdued); display: flex; align-items: center; gap: 6px; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); display: inline-block; }
-.cover { width: 48px; height: 48px; border-radius: 4px; background: var(--highlight); display: grid; place-items: center; color: var(--subdued); flex: none; }
+.cover { width: 48px; height: 48px; border-radius: 4px; background: var(--highlight); display: grid; place-items: center; color: var(--subdued); flex: none; overflow: hidden; }
+.cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cover.mosaic { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; place-items: stretch; }
+.thumb { width: 40px; height: 40px; border-radius: 4px; flex: none; background: var(--highlight); object-fit: cover; display: grid; place-items: center; color: var(--dim); }
+.tc { display: flex; gap: 12px; align-items: center; min-width: 0; }
 .content { overflow-y: auto; position: relative; }
 
 /* page header */
@@ -224,6 +228,13 @@ const fmtDur = ms => { const s = Math.round(ms / 1000); return `${Math.floor(s /
 const fmtLong = ms => { const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`; };
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+function cover(name, images, style = "") {
+  const img = u => `<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer">`;
+  if (images?.length >= 4) return `<div class="cover mosaic" style="${style}">${images.slice(0, 4).map(img).join("")}</div>`;
+  if (images?.length) return `<div class="cover" style="${style}">${img(images[0])}</div>`;
+  return `<div class="cover" style="${coverBg(name)};${style}">${icon("note")}</div>`;
+}
+const thumb = t => t.image ? `<img class="thumb" src="${esc(t.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="thumb">${icon("note")}</span>`;
 const coverBg = name => `background:hsl(${hue(name)} 26% 26%);color:hsl(${hue(name)} 30% 75%)`;
 
 let STATUS = {}, SCENES = [], LIBF = "all";
@@ -291,7 +302,7 @@ function trackTable(rows, {remove = false, numbered = true} = {}) {
   <tbody><tr class="spacer"><td colspan="6"></td></tr>
   ${rows.map((t, i) => `<tr class="row">
     <td class="num">${numbered ? i + 1 : ""}</td>
-    <td class="title-cell"><div class="n">${esc(t.name)}</div><div class="a">${esc(t.artist)}</div></td>
+    <td class="title-cell"><div class="tc">${thumb(t)}<div style="min-width:0"><div class="n">${esc(t.name)}</div><div class="a">${esc(t.artist)}</div></div></div></td>
     <td class="hide-sm">${tagsHtml(t.tags)}</td>
     <td class="hide-sm">${meter(t.features)}</td>
     <td class="dur">${t.duration_ms ? fmtDur(t.duration_ms) : ""}</td>
@@ -311,7 +322,7 @@ function renderSide() {
   const cur = h.startsWith("#/scene/") ? decodeURIComponent(h.slice(8)) : null;
   const list = SCENES.filter(s => LIBF === "all" || s.state === LIBF);
   $("#lib-list").innerHTML = list.map(s => `<a class="lib-item ${s.name === cur ? "on" : ""}" href="#/scene/${encodeURIComponent(s.name)}">
-    <div class="cover" style="${coverBg(s.name)}">${icon("note")}</div>
+    ${cover(s.name, s.images)}
     <div style="min-width:0"><div class="t">${esc(s.name)}</div><div class="s">${s.state === "live" ? '<span class="dot" title="On Spotify"></span>On Spotify' : "Draft"} · ${plural(s.tracks, "track")}</div></div></a>`).join("")
     || `<p style="color:var(--subdued);padding:8px 16px;margin:0">No scenes here.</p>`;
 }
@@ -319,7 +330,7 @@ function renderSide() {
 // ---------- views ----------
 async function viewHome() {
   const live = SCENES.filter(s => s.state === "live"), drafts = SCENES.filter(s => s.state === "draft");
-  const card = s => `<a class="card" href="#/scene/${encodeURIComponent(s.name)}"><div class="cover" style="${coverBg(s.name)}">${icon("note")}</div>
+  const card = s => `<a class="card" href="#/scene/${encodeURIComponent(s.name)}">${cover(s.name, s.images)}
     <div class="t">${esc(s.name)}</div><div class="s">${s.state === "live" ? '<span class="dot"></span>' : ""}${plural(s.tracks, "track")} · ${fmtLong(s.duration_ms)}</div></a>`;
   const n = STATUS.pending_tag_proposals;
   return `<div class="page">
@@ -337,7 +348,7 @@ async function viewScene(name) {
   try { sc = await api("get_scene", {scene: name}); } catch (e) { return `<div class="empty"><h3>Scene not found</h3><p>${esc(e.message)}</p><a class="btn btn-white" href="#/">Go home</a></div>`; }
   const total = sc.tracks.reduce((a, t) => a + (t.duration_ms || 0), 0);
   setTimeout(() => $("#main").style.setProperty("--hero", `hsl(${hue(sc.name)} 28% 32%)`));
-  return `<header class="hero"><div class="cover" style="${coverBg(sc.name)}">${icon("note")}</div><div style="min-width:0">
+  return `<header class="hero">${cover(sc.name, sc.images)}<div style="min-width:0">
       <div class="kind">${sc.state === "live" ? "Scene · on Spotify" : "Scene · draft"}</div>
       <h1>${esc(sc.name)}</h1>${sc.description ? `<div class="desc">${esc(sc.description)}</div>` : ""}
       <div class="meta">dnd-tunes <span>· ${plural(sc.tracks.length, "track")}, ${fmtLong(total)}</span></div></div></header>
@@ -470,6 +481,9 @@ async function viewSources() {
       <div class="setting"><div class="l"><div>Audio features</div><div>Energy, mood and tempo from ReccoBeats. ${s.tracks_with_features} of ${s.tracks} tracks${s.tracks_needing_feature_lookup ? `, ${s.tracks_needing_feature_lookup} not checked yet` : ""}.</div>
         <div class="progress"><i style="width:${pct(s.tracks - s.tracks_needing_feature_lookup, s.tracks)}%"></i></div></div>
         <button class="btn btn-outline btn-sm" data-act="enrich" ${s.tracks_needing_feature_lookup ? "" : "disabled"}>Fetch</button></div>
+      <div class="setting"><div class="l"><div>Album art</div><div>Covers for scene mosaics, from Spotify or Deezer. ${s.tracks_with_artwork} of ${s.tracks} tracks.</div>
+        <div class="progress"><i style="width:${pct(s.tracks - s.tracks_needing_artwork, s.tracks)}%"></i></div></div>
+        <button class="btn btn-outline btn-sm" data-act="artwork" ${s.tracks_needing_artwork ? "" : "disabled"}>Fetch</button></div>
       <div class="setting"><div class="l"><div>Listening</div><div>${s.audio_analyzer_installed ? `A local model listens to 30-second previews on this computer. ${s.tracks_audio_analyzed} of ${s.tracks} tracks done.` : "Not installed. Run <code>dnd-tunes setup-analyzer</code> once in a terminal."}</div>
         <div class="progress"><i style="width:${pct(s.tracks - s.tracks_needing_audio_analysis, s.tracks)}%"></i></div></div>
         <button class="btn btn-outline btn-sm" data-act="analyze" ${s.audio_analyzer_installed && s.tracks_needing_audio_analysis ? "" : "disabled"}>${s.tracks_needing_audio_analysis ? `Analyze ${Math.min(50, s.tracks_needing_audio_analysis)}` : "Up to date"}</button></div>
@@ -561,6 +575,7 @@ const ACT = {
       toast(r.tags_proposed ? `Saved. ${plural(r.tags_proposed, "suggestion")} added to Review` : "Saved"); await refresh(); });
   },
   enrich: el => busy(el, async () => { const r = await api("enrich_features"); toast(`Found features for ${r.found} of ${plural(r.looked_up, "track")}`); await refresh(); }),
+  artwork: el => busy(el, async () => { const r = await api("fetch_artwork"); toast(`Found covers for ${r.found} of ${plural(r.looked_up, "track")}`); await refresh(); }),
   analyze: el => busy(el, async () => { const r = await api("analyze_audio", {limit: 50}); toast(`Listened to ${plural(r.analyzed, "track")}${r.no_preview ? `, ${r.no_preview} without a preview` : ""}`); await refresh(); }),
   "load-playlists": el => busy(el, async () => { PLAYLISTS = await api("list_spotify_playlists"); render(); }),
   import: async el => {

@@ -34,7 +34,7 @@ pub fn serve(port: u16) -> Result<(), String> {
                     (Method::Get, "/") => {
                         let _ = req.respond(Response::from_string(PAGE)
                             .with_header(header("Content-Type", "text/html; charset=utf-8"))
-                            .with_header(header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:"))
+                            .with_header(header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co https://*.spotifycdn.com https://*.dzcdn.net"))
                             .with_header(header("X-Frame-Options", "DENY")));
                     }
                     (Method::Post, p) if p.starts_with("/api/") => {

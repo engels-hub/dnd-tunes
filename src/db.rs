@@ -32,7 +32,7 @@ pub fn open() -> Result<Connection, String> {
          CREATE TABLE IF NOT EXISTS tracks(
             uri TEXT PRIMARY KEY, name TEXT NOT NULL, artist TEXT NOT NULL DEFAULT '',
             album TEXT NOT NULL DEFAULT '', duration_ms INTEGER NOT NULL DEFAULT 0,
-            isrc TEXT
+            isrc TEXT, image TEXT               -- image: album art URL, '' = looked up, none found
          ) WITHOUT ROWID;
          CREATE TABLE IF NOT EXISTS track_tags(
             uri TEXT NOT NULL REFERENCES tracks(uri) ON DELETE CASCADE,
@@ -73,8 +73,10 @@ pub fn open() -> Result<Connection, String> {
             cluster INTEGER NOT NULL REFERENCES clusters(id) ON DELETE CASCADE, dist REAL NOT NULL
          ) WITHOUT ROWID;
          CREATE INDEX IF NOT EXISTS idx_tc ON track_cluster(cluster);
-         PRAGMA user_version=1;",
+         PRAGMA user_version=2;",
     )
     .map_err(|e| e.to_string())?;
+    // v1 -> v2: album art column (no-op error if it already exists)
+    let _ = conn.execute("ALTER TABLE tracks ADD COLUMN image TEXT", []);
     Ok(conn)
 }

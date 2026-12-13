@@ -30,6 +30,15 @@ pub struct Track {
     pub album: String,
     pub duration_ms: i64,
     pub isrc: Option<String>,
+    pub image: Option<String>,
+}
+
+/// Album art closest to 300 px (Spotify lists 640/300/64).
+fn pick_image(images: &Value) -> Option<String> {
+    let mut v: Vec<(i64, &str)> = images.as_array()?.iter()
+        .filter_map(|i| Some((i["width"].as_i64().unwrap_or(300), i["url"].as_str()?))).collect();
+    v.sort_by_key(|(w, _)| (*w - 300).abs());
+    v.first().map(|(_, u)| u.to_string())
 }
 
 fn parse_track(t: &Value) -> Option<Track> {
@@ -44,6 +53,7 @@ fn parse_track(t: &Value) -> Option<Track> {
         album: t["album"]["name"].as_str().unwrap_or("").to_string(),
         duration_ms: t["duration_ms"].as_i64().unwrap_or(0),
         isrc: t["external_ids"]["isrc"].as_str().map(String::from),
+        image: pick_image(&t["album"]["images"]),
     })
 }
 

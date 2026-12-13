@@ -86,21 +86,31 @@ pub fn feature_tags(f: &Features) -> Vec<String> {
 
 // ---------------- Layer 2: Deezer previews + Essentia sidecar ----------------
 
-/// Find a 30 s preview: exact ISRC match first, then an artist+title search.
-pub fn deezer_preview(isrc: Option<&str>, artist: &str, title: &str) -> Option<String> {
+/// Find the track on Deezer: exact ISRC match first, then an artist+title search.
+fn deezer_track(isrc: Option<&str>, artist: &str, title: &str) -> Option<Value> {
     let base = env_or("DEEZER_BASE", "https://api.deezer.com");
     let ag = agent_for(&base);
     if let Some(i) = isrc {
         if let Ok(r) = ag.get(&format!("{base}/2.0/track/isrc:{i}")).call() {
             if let Ok(v) = r.into_json::<Value>() {
-                if let Some(p) = v["preview"].as_str().filter(|p| !p.is_empty()) { return Some(p.into()); }
+                if v["id"].is_number() { return Some(v); }
             }
         }
     }
     let first_artist = artist.split(',').next().unwrap_or("").trim();
     let q = format!("artist:\"{first_artist}\" track:\"{title}\"");
     let v: Value = ag.get(&format!("{base}/search")).query("q", &q).query("limit", "1").call().ok()?.into_json().ok()?;
-    v["data"][0]["preview"].as_str().filter(|p| !p.is_empty()).map(String::from)
+    v["data"].get(0).cloned()
+}
+
+/// 30 s preview MP3 URL.
+pub fn deezer_preview(isrc: Option<&str>, artist: &str, title: &str) -> Option<String> {
+    deezer_track(isrc, artist, title)?["preview"].as_str().filter(|p| !p.is_empty()).map(String::from)
+}
+
+/// 250 px album cover, used when Spotify gave none.
+pub fn deezer_cover(isrc: Option<&str>, artist: &str, title: &str) -> Option<String> {
+    deezer_track(isrc, artist, title)?["album"]["cover_medium"].as_str().filter(|p| !p.is_empty()).map(String::from)
 }
 
 pub struct AudioResult {

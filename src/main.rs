@@ -14,7 +14,7 @@ USAGE:
   dnd-tunes serve [--port 7878]      web UI on http://127.0.0.1:7878
   dnd-tunes mcp                      MCP server on stdio (for Claude)
   dnd-tunes setup-analyzer           one-time install of the local audio AI (Python venv + models)
-  dnd-tunes enrich                   fetch ReccoBeats features for all tracks
+  dnd-tunes enrich                   fetch ReccoBeats features and album art for all tracks
   dnd-tunes analyze [--limit N]      run the local audio AI on tracks not yet analyzed
   dnd-tunes status                   library summary
   dnd-tunes call <tool> '<json>'     run any tool directly (same names as the MCP tools)
@@ -63,7 +63,11 @@ fn main() {
         Some("mcp") => mcp::serve(ctx()),
         Some("setup-analyzer") => enrich::setup_analyzer().unwrap_or_else(|e| die(&e)),
         Some("status") => print(ops::call(&mut ctx(), "status", &serde_json::json!({}))),
-        Some("enrich") => print(ops::call(&mut ctx(), "enrich_features", &serde_json::json!({}))),
+        Some("enrich") => {
+            let mut c = ctx();
+            print(ops::call(&mut c, "enrich_features", &serde_json::json!({})));
+            print(ops::call(&mut c, "fetch_artwork", &serde_json::json!({})));
+        }
         Some("analyze") => {
             let mut c = ctx();
             let total: i64 = arg(&args, "--limit").and_then(|l| l.parse().ok()).unwrap_or(i64::MAX);
