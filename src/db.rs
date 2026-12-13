@@ -73,10 +73,13 @@ pub fn open() -> Result<Connection, String> {
             cluster INTEGER NOT NULL REFERENCES clusters(id) ON DELETE CASCADE, dist REAL NOT NULL
          ) WITHOUT ROWID;
          CREATE INDEX IF NOT EXISTS idx_tc ON track_cluster(cluster);
-         PRAGMA user_version=2;",
+         PRAGMA user_version=3;",
     )
     .map_err(|e| e.to_string())?;
     // v1 -> v2: album art column (no-op error if it already exists)
     let _ = conn.execute("ALTER TABLE tracks ADD COLUMN image TEXT", []);
+    // v2 -> v3: scene groups ('' = ungrouped) and the order of scenes inside a group
+    let _ = conn.execute("ALTER TABLE scenes ADD COLUMN grp TEXT NOT NULL DEFAULT ''", []);
+    let _ = conn.execute("ALTER TABLE scenes ADD COLUMN pos INTEGER NOT NULL DEFAULT 0", []);
     Ok(conn)
 }

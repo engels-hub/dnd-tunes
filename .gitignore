@@ -3,3 +3,5 @@ target/
 *.db-wal
 *.db-shm
 __pycache__/
+ui/node_modules/
+ui/dist/

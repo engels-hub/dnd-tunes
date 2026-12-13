@@ -4,7 +4,7 @@ Scene playlists for a D&D campaign, without drowning your Spotify in them.
 
 - **Local playlist drafts.** Every scene playlist is stored in a small SQLite library. It only becomes a real
   Spotify playlist when you *push* it, and after the session you *retire* it again. It stays in the library.
-- **Agent accessible** through an MCP server: it can searches your library by tags and sound,
+- **Agent accessible** through an MCP server: it can search your library by tags and sound,
   draft scenes, and push them when you say so.
 - **Clustering in three layers**, all feeding one *propose → you approve* tag flow:
   1. **Audio features** (energy, valence, tempo, instrumentalness) from ReccoBeats: a fast web lookup.
@@ -18,7 +18,7 @@ Scene playlists for a D&D campaign, without drowning your Spotify in them.
 ## Requirements
 
 - Linux x86-64 (the audio AI's `essentia-tensorflow` is x86-64 only; everything else is portable)
-- Rust toolchain to build (`cargo`)
+- Rust toolchain and Node.js 22+ to build (`cargo` runs `npm` for the web UI; neither is needed to run it)
 - Python 3.9+ with `venv`, only for the optional audio analyzer
 - A Spotify account and a free app on the Spotify developer dashboard (Personal tier)
 
@@ -30,7 +30,7 @@ cargo build --release
 install -m755 target/release/dnd-tunes ~/.local/bin/
 
 # 2. Spotify app: https://developer.spotify.com/dashboard → Create app
-#    Redirect URI: http://127.0.0.1:8888/callback     APIs: Web API
+#    Redirect URI: http://127.0.0.1:8888/callback     APIs: Web API, Web Playback SDK
 #    Copy the Client ID (no secret needed — login uses PKCE)
 dnd-tunes login --client-id <YOUR_CLIENT_ID>
 
@@ -58,16 +58,42 @@ Any other MCP client: run `dnd-tunes mcp` as a stdio server, e.g.
 dnd-tunes serve            # http://127.0.0.1:7878
 ```
 
+### Groups
+
+Scenes can be put into named groups (a session, a campaign) from a scene's **⋯** menu, the New scene
+dialog, or by asking Claude. A group's **⋯** menu adds or removes all its scenes on Spotify at once.
+
+### Mouse and keyboard
+
+- Drag tracks to reorder a scene, or onto a scene in the sidebar to add them. Ctrl/Shift-click selects several.
+- Drag scenes to reorder them or move them between groups; drop on *new group* to start one.
+- Right-click a track or scene for its menu. Removals, moves and reorders can be undone (Ctrl+Z).
+- **Ctrl+K** jumps to any scene, **?** lists every shortcut.
+- **Table mode** (from a group) shows its scenes as big buttons: press 1-9 to fade across to a scene and loop it.
+
+### Player
+
+Press play on a scene or a track and the browser tab itself becomes a Spotify device (Web Playback SDK).
+Drafts play too, without creating a playlist. It needs Spotify Premium and a browser with DRM (Widevine)
+enabled. Logins made before the player existed lack the permission: run `dnd-tunes login` once more.
+The page receives your Spotify access token from the loopback server, so don't run `serve` on a machine
+shared with people you don't trust.
+
+### Working on the UI
+
+With `dnd-tunes serve` running, `cd ui && npm run dev` serves the UI with hot reload and forwards API calls
+to it (`DND_TUNES_PORT` if it is not on 7878). `npm run check` type-checks it.
+
 ## Typical workflow
 
-1. **Clean up Spotify:** *Spotify & analysis → Load playlists*, select your scene playlists, tick
-   *remove from Spotify after import*, then *Import*. They become draft scenes; Spotify is tidy.
-2. **Gather evidence:** *Fetch features*, then *Analyze* (or `dnd-tunes enrich && dnd-tunes analyze`).
-3. **Cluster:** *Clusters → Discover*, or ask Claude: *"cluster my library and name the clusters"*.
+1. **Clean up Spotify:** *Sources → Choose playlists*, select your scene playlists, tick
+   *Remove from Spotify after importing*, then *Import selected*. They become draft scenes; Spotify is tidy.
+2. **Gather evidence:** *Sources → Audio features → Fetch*, then *Listening → Analyze* (or `dnd-tunes enrich && dnd-tunes analyze`).
+3. **Cluster:** *Clusters → Group my library*, or ask Claude: *"cluster my library and name the clusters"*.
 4. **Review:** the *Review tags* tab. Approve or reject a whole tag at once, or per track.
    Claude only ever *proposes* tags; `find_tracks` uses approved tags by default.
 5. **Before a session:** *"Claude, build a scene for a crypt delve that ends in a boss fight and push it"*.
-6. **After the session:** *Remove all live from Spotify*.
+6. **After the session:** *Home → Remove all from Spotify*.
 
 ## Tags
 
@@ -131,7 +157,9 @@ Measured on the test library (34 tracks):
 src/main.rs      CLI
 src/ops.rs       every operation (MCP tools + web API call the same functions)
 src/mcp.rs       MCP stdio server, tool schemas, instructions for Claude
-src/web.rs       local web server;  src/ui.html  the single-page UI
+src/web.rs       local web server
+ui/              the web UI: Svelte 5 + TypeScript, built by Vite (build.rs) and compiled into the binary
+                 ui/src/lib: state, player, edits, drag and drop; ui/src/views: one file per page
 src/spotify.rs   Spotify Web API client + PKCE login
 src/enrich.rs    ReccoBeats, Deezer previews, analyzer sidecar runner
 src/cluster.rs   vector spaces, similarity, k-means

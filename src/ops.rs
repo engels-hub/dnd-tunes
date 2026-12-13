@@ -233,6 +233,23 @@ pub fn call(c: &mut Ctx, name: &str, a: &Value) -> R {
             Ok(json!({"ok": true, "note": if live.is_some() { "scene is live: push_scene to update Spotify" } else { "" }}))
         }
         "list_scenes" => list_scenes(c, a),
+        "set_group" => set_group(c, a),
+        "set_group_order" => set_group_order(c, a),
+        // web-UI only (not exposed over MCP): the in-browser player
+        "player_token" => Ok(json!({"access_token": c.sp()?.access_token()?})),
+        "play" => {
+            let u = uris(a, "uris")?;
+            if u.is_empty() { return Err("nothing to play".into()); }
+            let offset = a["offset"].as_u64().unwrap_or(0).min(u.len() as u64 - 1);
+            c.sp()?.play(req(a, "device_id")?, &u, offset)?;
+            Ok(json!({"ok": true}))
+        }
+        "set_repeat" => {
+            let mode = req(a, "mode")?;
+            if !["off", "context", "track"].contains(&mode) { return Err("mode must be off, context or track".into()); }
+            c.sp()?.set_repeat(req(a, "device_id")?, mode)?;
+            Ok(json!({"ok": true}))
+        }
         "delete_scene" => delete_scene(c, a),
         "push_scene" => push_scene(c, a),
         "retire_scene" => retire_scene(c, a),
@@ -244,6 +261,7 @@ fn status(c: &mut Ctx) -> R {
     let n = |sql: &str| c.db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap_or(0);
     Ok(json!({
         "spotify_logged_in": Spotify::logged_in(),
+        "player_ready": Spotify::can_stream(),
         "tracks": n("SELECT count(*) FROM tracks"),
         "untagged_tracks": n("SELECT count(*) FROM tracks t WHERE NOT EXISTS(SELECT 1 FROM track_tags WHERE uri=t.uri)"),
         "pending_tag_proposals": n("SELECT count(*) FROM track_tags WHERE status=0"),
@@ -611,11 +629,48 @@ fn import_playlists(c: &mut Ctx, a: &Value) -> R {
     Ok(json!(report))
 }
 
+/// Next free position at the end of a group.
+fn group_end(db: &Connection, group: &str) -> Result<i64, String> {
+    if group.is_empty() { return Ok(0); }
+    db.query_row("SELECT coalesce(max(pos)+1,0) FROM scenes WHERE grp=?1", [group], |r| r.get(0)).map_err(e)
+}
+
+/// Put scenes into a group (appended in the order given); an empty group ungroups them.
+fn set_group(c: &mut Ctx, a: &Value) -> R {
+    let names = strs(a, "scenes");
+    if names.is_empty() { return Err("missing 'scenes'".into()); }
+    let group = a["group"].as_str().ok_or("missing 'group' (use \"\" to ungroup)")?.trim();
+    let tx = c.db.unchecked_transaction().map_err(e)?;
+    let mut n = 0;
+    for name in &names {
+        let id = scene_id(&tx, name)?;
+        let current: String = tx.query_row("SELECT grp FROM scenes WHERE id=?1", [id], |r| r.get(0)).map_err(e)?;
+        if current == group { continue; }
+        let pos = group_end(&tx, group)?;
+        n += tx.execute("UPDATE scenes SET grp=?1, pos=?2 WHERE id=?3", params![group, pos, id]).map_err(e)?;
+    }
+    tx.commit().map_err(e)?;
+    Ok(json!({"moved": n, "group": group}))
+}
+
+/// Set the order of scenes inside their group: pass the names in the wanted order.
+fn set_group_order(c: &mut Ctx, a: &Value) -> R {
+    let tx = c.db.unchecked_transaction().map_err(e)?;
+    for (i, name) in strs(a, "scenes").iter().enumerate() {
+        let id = scene_id(&tx, name)?;
+        tx.execute("UPDATE scenes SET pos=?1 WHERE id=?2", params![i as i64, id]).map_err(e)?;
+    }
+    tx.commit().map_err(e)?;
+    Ok(json!({"ok": true}))
+}
+
 fn create_scene(c: &mut Ctx, a: &Value) -> R {
     let name = req(a, "name")?;
     let u = uris(a, "uris")?;
     let tx = c.db.unchecked_transaction().map_err(e)?;
-    tx.execute("INSERT INTO scenes(name,description) VALUES(?1,?2)", params![name, s(a, "description").unwrap_or("")])
+    let group = s(a, "group").unwrap_or("");
+    let pos = group_end(&tx, group)?;
+    tx.execute("INSERT INTO scenes(name,description,grp,pos) VALUES(?1,?2,?3,?4)", params![name, s(a, "description").unwrap_or(""), group, pos])
         .map_err(|x| if x.to_string().contains("UNIQUE") { format!("scene '{name}' already exists") } else { e(x) })?;
     let sid = tx.last_insert_rowid();
     let (mut missing, mut added) = (vec![], 0i64);
@@ -656,18 +711,20 @@ fn get_scene(c: &mut Ctx, a: &Value) -> R {
     let order = scene_uris(&c.db, id)?;
     let mut tv = tracks.as_array().cloned().unwrap_or_default();
     tv.sort_by_key(|t| order.iter().position(|u| Some(u.as_str()) == t["uri"].as_str()).unwrap_or(usize::MAX));
-    Ok(json!({"name": n, "description": d, "state": if sp.is_some() {"live"} else {"draft"}, "spotify_id": sp, "tracks": tv, "images": scene_images(&c.db, id)}))
+    let group: String = c.db.query_row("SELECT grp FROM scenes WHERE id=?1", [id], |r| r.get(0)).map_err(e)?;
+    Ok(json!({"name": n, "group": group, "description": d, "state": if sp.is_some() {"live"} else {"draft"}, "spotify_id": sp, "tracks": tv, "images": scene_images(&c.db, id)}))
 }
 
 fn list_scenes(c: &mut Ctx, a: &Value) -> R {
     let f = match s(a, "state") { Some("draft") => "WHERE spotify_id IS NULL", Some("live") => "WHERE spotify_id IS NOT NULL", _ => "" };
     let mut st = c.db.prepare(&format!(
         "SELECT s.name, s.description, s.spotify_id, (SELECT count(*) FROM scene_tracks WHERE scene_id=s.id), s.id,
-           (SELECT coalesce(sum(t.duration_ms),0) FROM scene_tracks st JOIN tracks t ON t.uri=st.uri WHERE st.scene_id=s.id)
-         FROM scenes s {f} ORDER BY s.name COLLATE NOCASE")).map_err(e)?;
+           (SELECT coalesce(sum(t.duration_ms),0) FROM scene_tracks st JOIN tracks t ON t.uri=st.uri WHERE st.scene_id=s.id),
+           s.grp
+         FROM scenes s {f} ORDER BY s.grp='', s.grp COLLATE NOCASE, s.pos, s.name COLLATE NOCASE")).map_err(e)?;
     let rows = st.query_map([], |r| Ok(json!({"name": r.get::<_, String>(0)?, "description": r.get::<_, String>(1)?,
         "state": if r.get::<_, Option<String>>(2)?.is_some() {"live"} else {"draft"}, "spotify_id": r.get::<_, Option<String>>(2)?,
-        "tracks": r.get::<_, i64>(3)?, "id": r.get::<_, i64>(4)?, "duration_ms": r.get::<_, i64>(5)?})))
+        "tracks": r.get::<_, i64>(3)?, "id": r.get::<_, i64>(4)?, "duration_ms": r.get::<_, i64>(5)?, "group": r.get::<_, String>(6)?})))
         .map_err(e)?.collect::<Result<Vec<_>, _>>().map_err(e)?;
     let rows: Vec<Value> = rows.into_iter().map(|mut v| {
         let id = v["id"].as_i64().unwrap_or(0);

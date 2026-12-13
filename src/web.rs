@@ -5,7 +5,18 @@ use std::io::Read;
 use std::sync::Arc;
 use tiny_http::{Header, Method, Response, Server};
 
-const PAGE: &str = include_str!("ui.html");
+/// The Svelte UI, built by `build.rs` and compiled into the binary.
+fn asset(path: &str) -> Option<(&'static str, &'static str)> {
+    Some(match path {
+        "/" => ("text/html; charset=utf-8", include_str!(concat!(env!("OUT_DIR"), "/ui/index.html"))),
+        "/app.js" => ("text/javascript; charset=utf-8", include_str!(concat!(env!("OUT_DIR"), "/ui/app.js"))),
+        "/app.css" => ("text/css; charset=utf-8", include_str!(concat!(env!("OUT_DIR"), "/ui/app.css"))),
+        _ => return None,
+    })
+}
+
+// sdk.scdn.co: Spotify's Web Playback SDK (script + the iframe that streams).
+const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' https://sdk.scdn.co; frame-src https://sdk.scdn.co; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co https://*.spotifycdn.com https://*.dzcdn.net";
 
 fn header(k: &str, v: &str) -> Header {
     Header::from_bytes(k.as_bytes(), v.as_bytes()).unwrap()
@@ -31,10 +42,12 @@ pub fn serve(port: u16) -> Result<(), String> {
                 }
                 let url = req.url().to_string();
                 match (req.method(), url.as_str()) {
-                    (Method::Get, "/") => {
-                        let _ = req.respond(Response::from_string(PAGE)
-                            .with_header(header("Content-Type", "text/html; charset=utf-8"))
-                            .with_header(header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data: https://i.scdn.co https://mosaic.scdn.co https://*.spotifycdn.com https://*.dzcdn.net"))
+                    (Method::Get, p) if asset(p).is_some() => {
+                        let (kind, body) = asset(p).unwrap();
+                        let _ = req.respond(Response::from_string(body)
+                            .with_header(header("Content-Type", kind))
+                            .with_header(header("Cache-Control", "no-cache"))
+                            .with_header(header("Content-Security-Policy", CSP))
                             .with_header(header("X-Frame-Options", "DENY")));
                     }
                     (Method::Post, p) if p.starts_with("/api/") => {

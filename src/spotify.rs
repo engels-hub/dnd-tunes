@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const REDIRECT_PORT: u16 = 8888;
-const SCOPES: &str = "playlist-read-private playlist-modify-private playlist-modify-public user-library-read user-library-modify";
+const SCOPES: &str = "playlist-read-private playlist-modify-private playlist-modify-public user-library-read user-library-modify streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state";
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
@@ -62,6 +62,7 @@ struct Tokens {
     access: String,
     refresh: String,
     expires_at: u64,
+    scope: String,
 }
 
 pub struct Spotify {
@@ -72,6 +73,11 @@ pub struct Spotify {
 
 fn cfg_path() -> std::path::PathBuf {
     config_dir().join("spotify.json")
+}
+
+pub fn saved_client_id() -> Option<String> {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(cfg_path()).ok()?).ok()?;
+    v["client_id"].as_str().map(String::from)
 }
 
 pub fn save_client_id(id: &str) -> Result<(), String> {
@@ -124,6 +130,7 @@ impl Spotify {
                 access: v["access_token"].as_str().unwrap_or("").into(),
                 refresh,
                 expires_at: v["expires_at"].as_u64().unwrap_or(0),
+                scope: v["scope"].as_str().unwrap_or("").into(),
             },
         })
     }
@@ -132,12 +139,44 @@ impl Spotify {
         Self::load().is_ok()
     }
 
+    /// True once the saved login includes the Web Playback SDK permission.
+    pub fn can_stream() -> bool {
+        Self::load().map_or(false, |s| s.tok.scope.split(' ').any(|x| x == "streaming"))
+    }
+
+    /// A valid access token, for the in-browser player.
+    pub fn access_token(&mut self) -> Result<String, String> {
+        // Re-read the file: the CLI may have logged in again since we loaded it.
+        *self = Self::load()?;
+        if now() + 300 >= self.tok.expires_at {
+            self.refresh()?;
+        }
+        Ok(self.tok.access.clone())
+    }
+
+    pub fn play(&mut self, device_id: &str, uris: &[String], offset: u64) -> Result<(), String> {
+        let body = json!({"uris": uris, "offset": {"position": offset}});
+        self.req("PUT", "/me/player/play", &[("device_id", device_id)], Some(body)).map(|_| ())
+    }
+
+    pub fn set_repeat(&mut self, device_id: &str, mode: &str) -> Result<(), String> {
+        self.req("PUT", "/me/player/repeat", &[("state", mode), ("device_id", device_id)], Some(json!({}))).map(|_| ())
+    }
+
     fn store(&self) -> Result<(), String> {
         write_cfg(&json!({"client_id": self.client_id, "access_token": self.tok.access,
-            "refresh_token": self.tok.refresh, "expires_at": self.tok.expires_at}))
+            "refresh_token": self.tok.refresh, "expires_at": self.tok.expires_at, "scope": self.tok.scope}))
     }
 
     fn refresh(&mut self) -> Result<(), String> {
+        // Refresh tokens rotate, and the web workers, MCP server and CLI share one file:
+        // if someone else already refreshed, adopt theirs.
+        if let Ok(s) = Self::load() {
+            if s.tok.expires_at > self.tok.expires_at && s.tok.expires_at > now() + 60 {
+                self.tok = s.tok;
+                return Ok(());
+            }
+        }
         let v = token_request(&self.agent, &[("grant_type", "refresh_token"), ("refresh_token", &self.tok.refresh), ("client_id", &self.client_id)])?;
         self.tok.access = v["access_token"].as_str().ok_or("no access_token in refresh response")?.into();
         if let Some(r) = v["refresh_token"].as_str() {
@@ -318,6 +357,7 @@ pub fn login(client_id: &str) -> Result<(), String> {
             access: v["access_token"].as_str().ok_or("no access_token")?.into(),
             refresh: v["refresh_token"].as_str().ok_or("no refresh_token")?.into(),
             expires_at: now() + v["expires_in"].as_u64().unwrap_or(3600),
+            scope: v["scope"].as_str().unwrap_or("").into(),
         },
     };
     s.store()

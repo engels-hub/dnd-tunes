@@ -10,7 +10,7 @@ mod web;
 const HELP: &str = "dnd-tunes: D&D scene playlists for Spotify
 
 USAGE:
-  dnd-tunes login --client-id <ID>   one-time Spotify login (PKCE; register http://127.0.0.1:8888/callback)
+  dnd-tunes login --client-id <ID>   Spotify login, ID only needed the first time Spotify login (PKCE; register http://127.0.0.1:8888/callback)
   dnd-tunes serve [--port 7878]      web UI on http://127.0.0.1:7878
   dnd-tunes mcp                      MCP server on stdio (for Claude)
   dnd-tunes setup-analyzer           one-time install of the local audio AI (Python venv + models)
@@ -48,7 +48,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("login") => {
-            let id = arg(&args, "--client-id").or_else(|| std::env::var("SPOTIFY_CLIENT_ID").ok());
+            let id = arg(&args, "--client-id").or_else(|| std::env::var("SPOTIFY_CLIENT_ID").ok()).or_else(spotify::saved_client_id);
             let id = match id {
                 Some(i) => { spotify::save_client_id(&i).unwrap_or_else(|e| die(&e)); i }
                 None => die("pass --client-id <ID> (from developer.spotify.com/dashboard)"),
