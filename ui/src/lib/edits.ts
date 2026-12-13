@@ -18,7 +18,7 @@ export function undoLast() {
 }
 
 const liveNote = (name: string) => app.scenes.find(s => s.name === name)?.state === "live" ? ". Sync to update Spotify" : "";
-export const trackUris = async (scene: string) => (await api<SceneDetail>("get_scene", {scene})).tracks.map(t => t.uri);
+const trackUris = async (scene: string) => (await api<SceneDetail>("get_scene", {scene})).tracks.map(t => t.uri);
 
 export const addToScene = (scene: string, uris: string[]) => busy(async () => {
   const have = new Set(await trackUris(scene)), fresh = uris.filter(u => !have.has(u));

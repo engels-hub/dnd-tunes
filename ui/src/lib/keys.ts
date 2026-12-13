@@ -3,7 +3,7 @@ import {nudgeTracks, removeFromScene, undoLast} from "./edits";
 import * as player from "./player.svelte";
 import {clearSelection, selectAll, selected} from "./selection.svelte";
 import {app, go, groupOnPage, inGroup, sceneOnPage} from "./state.svelte";
-import {closeOverlay, overlay} from "./ui.svelte";
+import {busy, closeOverlay, overlay} from "./ui.svelte";
 
 export function onKey(e: KeyboardEvent) {
   const mod = e.ctrlKey || e.metaKey, key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -31,6 +31,7 @@ export function onKey(e: KeyboardEvent) {
   }
   else if (key === "-" || key === "=" || key === "+") player.setVolume(player.player.volume + (key === "-" ? -0.05 : 0.05));
   else if (key === "r" && player.active()) player.cycleRepeat();
+  else if (key === "[" || key === "]") busy(() => player.stepBand(scene ?? player.player.scene, key === "[" ? -1 : 1));
   else if (key === "/") { hit(); go("#/tracks"); setTimeout(() => document.querySelector<HTMLInputElement>("#q")?.focus(), 100); }
   else if (key === "?") shortcutsHelp();
   else if (key === "Escape") clearSelection();

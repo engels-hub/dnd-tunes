@@ -1,7 +1,9 @@
 // Spotify's Web Playback SDK makes this tab a Spotify device, so scenes (drafts included)
 // play without being pushed to Spotify first. Needs Spotify Premium.
 import {api} from "./api";
+import {BANDS, fits, type Band} from "./intensity";
 import {app} from "./state.svelte";
+import type {Track} from "./types";
 import {toast} from "./ui.svelte";
 
 interface SdkState {
@@ -39,12 +41,19 @@ export const player = $state({
   duration: 0,
   repeat: 0,
   volume: +(localStorage.volume ?? 0.7),
+  /** Each scene's own intensity filter: only tracks of that level go into its loop. */
+  bands: JSON.parse(localStorage.sceneBands || "{}") as Record<string, Band>,
+  /** The scene being played, or "" for any other list of tracks. */
+  scene: "",
+  /** Everything in the list being played, before the intensity filter. */
+  list: [] as Track[],
 });
 
 let sdk: SdkPlayer | null = null;
 let device: string | null = null;
 let connecting: Promise<void> | null = null;
 let seen = {position: 0, at: 0};
+let stale = false; // the level changed while paused: reload the queue on resume
 
 export const position = () => !player.track ? 0 : Math.min(player.duration, seen.position + (player.paused ? 0 : performance.now() - seen.at));
 
@@ -94,24 +103,80 @@ function connect() {
     .finally(() => { connecting = null; });
 }
 
-export async function play(uris: string[], offset = 0) {
-  if (!uris.length) return;
+export const bandOfScene = (scene: string): Band => player.bands[scene] ?? "all";
+function keepBand(scene: string, band: Band) {
+  player.bands[scene] = band;
+  const {"": _, ...scenes} = player.bands; // other lists start unfiltered next time
+  localStorage.sceneBands = JSON.stringify(scenes);
+}
+
+/** The URIs to hand to Spotify. `keep` is a track the user asked for by name, whatever its level. */
+function queueOf(list: Track[], band: Band, keep?: Track) {
+  return list.filter(t => t === keep || fits(t, band)).map(t => t.uri);
+}
+
+async function send(uris: string[], offset: number, position_ms = 0) {
   if (!app.status.player_ready) throw new Error("Run `dnd-tunes login` again to allow playback, then reload.");
   // Must run inside the click, or the browser blocks audio.
   sdk?.activateElement?.();
   await connect();
   sdk?.activateElement?.();
-  const args = {device_id: device, uris, offset};
+  const args = {device_id: device, uris, offset, position_ms: Math.round(position_ms)};
   try { await api("play", args); }
   catch (e) {
     if (!(e as Error).message.includes("404")) throw e; // a new device can take a moment to register
     await new Promise(r => setTimeout(r, 1500));
     await api("play", args);
   }
+  stale = false;
+  // a filtered list is meant to go round and round
+  if (bandOfScene(player.scene) !== "all") await api("set_repeat", {device_id: device, mode: "context"});
+}
+
+/** Play a list, from track `index` if one was picked, keeping to the chosen intensity. */
+export async function play(list: Track[], index?: number, scene = "") {
+  if (!list.length) return;
+  const keep = index === undefined ? undefined : list[index];
+  const band = bandOfScene(scene);
+  let uris = queueOf(list, band, keep);
+  if (!uris.length) {
+    toast(`Nothing ${band} here, playing everything`);
+    uris = list.map(t => t.uri);
+  }
+  player.list = list.slice();
+  player.scene = scene;
+  await send(uris, keep ? Math.max(0, uris.indexOf(keep.uri)) : 0);
+}
+
+/** Set a scene's level. If it is playing, the current track carries on if it fits, else cross-fade to one that does. */
+export async function setBand(scene: string, band: Band) {
+  const before = bandOfScene(scene);
+  if (band === before) return;
+  keepBand(scene, band);
+  if (!active() || scene !== player.scene) return;
+  const uris = queueOf(player.list, band);
+  if (!uris.length) {
+    keepBand(scene, before);
+    return toast(`No ${band} tracks in this list`);
+  }
+  if (player.paused) { stale = true; return; }
+  const current = uris.findIndex(u => player.uris.includes(u));
+  try {
+    if (current >= 0) await send(uris, current, position());
+    else await crossfade(() => send(uris, 0));
+  } catch (e) { keepBand(scene, before); throw e; }
+}
+export function stepBand(scene: string, step: -1 | 1) {
+  const next = BANDS[BANDS.indexOf(bandOfScene(scene)) + step];
+  return next ? setBand(scene, next) : Promise.resolve();
 }
 
 export const active = () => !!player.track;
-export const toggle = () => sdk?.togglePlay();
+export function toggle() {
+  if (!player.paused || !stale) return sdk?.togglePlay();
+  const uris = queueOf(player.list, bandOfScene(player.scene)), current = uris.findIndex(u => player.uris.includes(u));
+  send(uris, Math.max(0, current), current >= 0 ? position() : 0).catch(e => toast(e.message, true));
+}
 export const skip = (dir: -1 | 1) => dir < 0 ? sdk?.previousTrack() : sdk?.nextTrack();
 export async function seek(ms: number) {
   if (!sdk || !player.track) return;
@@ -138,19 +203,25 @@ async function fade(from: number, to: number, ms: number, turn: number) {
     await new Promise(r => setTimeout(r, ms / 15));
   }
 }
-/** Switch scenes at the table: fade out what is playing, fade the new one in, and loop it. */
-export async function cue(getUris: () => Promise<string[]>) {
+/** Fade out what is playing, start something else with `change`, and fade that in. */
+async function crossfade(change: () => Promise<unknown>) {
   const turn = ++cueing, fading = active() && !player.paused;
-  sdk?.activateElement?.();
-  const uris = await getUris();
-  if (!uris.length) throw new Error("That scene has no tracks.");
   if (fading) await fade(level ?? player.volume, 0, 1500, turn);
-  if (turn !== cueing) return; // a newer cue took over
-  try {
-    await play(uris);
-    await api("set_repeat", {device_id: device, mode: "context"});
-  } catch (e) { level = null; sdk?.setVolume(player.volume); throw e; }
+  if (turn !== cueing) return; // a newer change took over
+  try { await change(); }
+  catch (e) { level = null; sdk?.setVolume(player.volume); throw e; }
   if (fading) await fade(0, player.volume, 1500, turn);
   else sdk?.setVolume(player.volume);
   if (turn === cueing) level = null;
+}
+
+/** Switch scenes at the table: cross-fade to the new one and loop it. */
+export async function cue(scene: string, getTracks: () => Promise<Track[]>) {
+  sdk?.activateElement?.();
+  const tracks = await getTracks();
+  if (!tracks.length) throw new Error("That scene has no tracks.");
+  await crossfade(async () => {
+    await play(tracks, undefined, scene);
+    await api("set_repeat", {device_id: device, mode: "context"});
+  });
 }

@@ -154,8 +154,8 @@ impl Spotify {
         Ok(self.tok.access.clone())
     }
 
-    pub fn play(&mut self, device_id: &str, uris: &[String], offset: u64) -> Result<(), String> {
-        let body = json!({"uris": uris, "offset": {"position": offset}});
+    pub fn play(&mut self, device_id: &str, uris: &[String], offset: u64, position_ms: u64) -> Result<(), String> {
+        let body = json!({"uris": uris, "offset": {"position": offset}, "position_ms": position_ms});
         self.req("PUT", "/me/player/play", &[("device_id", device_id)], Some(body)).map(|_| ())
     }
 

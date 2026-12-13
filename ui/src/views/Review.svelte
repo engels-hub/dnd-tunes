@@ -50,7 +50,7 @@
     {:else}
       <section class="shelf"><div class="shelf-head"><h2>By tag</h2></div>
         <table class="tl"><thead><tr><th>Tag</th><th style="width:160px">Suggested by</th><th style="width:100px">Tracks</th><th style="width:200px"></th></tr></thead>
-          <tbody><tr class="spacer"><td colspan="4"></td></tr>
+          <tbody>
             {#each byTag.slice(0, 12) as t}
               <tr class="row"><td><Tag tag={t.tag} suggested /></td><td style="color:var(--subdued)">{LABEL[t.source] || t.source}</td><td style="color:var(--subdued)">{t.count}</td>
                 <td style="text-align:right"><span class="hover">
@@ -63,7 +63,7 @@
       </section>
       <section class="shelf"><div class="shelf-head"><h2>By track</h2></div>
         <table class="tl"><thead><tr><th class="num">#</th><th style="width:28%">Title</th><th>Suggested</th><th class="hide-sm" style="width:26%">Approved</th><th class="act"></th></tr></thead>
-          <tbody><tr class="spacer"><td colspan="5"></td></tr>
+          <tbody>
             {#each res.data.tracks as t, i (t.uri)}
               <tr class="row"><td class="num">{i + 1}</td>
                 <td class="title-cell"><div class="n">{t.name}</div><div class="a">{t.artist}</div></td>

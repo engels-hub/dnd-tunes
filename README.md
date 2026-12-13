@@ -69,7 +69,9 @@ dialog, or by asking Claude. A group's **⋯** menu adds or removes all its scen
 - Drag scenes to reorder them or move them between groups; drop on *new group* to start one.
 - Right-click a track or scene for its menu. Removals, moves and reorders can be undone (Ctrl+Z).
 - **Ctrl+K** jumps to any scene, **?** lists every shortcut.
-- **Table mode** (from a group) shows its scenes as big buttons: press 1-9 to fade across to a scene and loop it.
+- **Table mode** (a tab at the top) shows a group's scenes as big buttons: press 1-9 to fade across to a scene and loop it.
+- **Intensity** (Low / Medium / High, or `[` and `]`) limits a scene's loop to tracks tagged `intensity:1-2`, `3` or `4-5`. Each scene keeps its own setting.
+  Set it on the scene page, in the player, or by right-clicking a scene in Table mode.
 
 ### Player
 
@@ -90,7 +92,7 @@ to it (`DND_TUNES_PORT` if it is not on 7878). `npm run check` type-checks it.
    *Remove from Spotify after importing*, then *Import selected*. They become draft scenes; Spotify is tidy.
 2. **Gather evidence:** *Sources → Audio features → Fetch*, then *Listening → Analyze* (or `dnd-tunes enrich && dnd-tunes analyze`).
 3. **Cluster:** *Clusters → Group my library*, or ask Claude: *"cluster my library and name the clusters"*.
-4. **Review:** the *Review tags* tab. Approve or reject a whole tag at once, or per track.
+4. **Review:** *Review tags* in the sidebar. Approve or reject a whole tag at once, or per track.
    Claude only ever *proposes* tags; `find_tracks` uses approved tags by default.
 5. **Before a session:** *"Claude, build a scene for a crypt delve that ends in a boss fight and push it"*.
 6. **After the session:** *Home → Remove all from Spotify*.

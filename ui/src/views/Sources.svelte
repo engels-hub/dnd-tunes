@@ -36,7 +36,7 @@
     {:else if app.playlists}
       <div style="margin:8px 0 0">
         <table class="tl"><thead><tr><th style="width:40px"></th><th>Playlist</th><th style="width:100px">Tracks</th><th style="width:140px"></th></tr></thead>
-          <tbody><tr class="spacer"><td colspan="4"></td></tr>
+          <tbody>
             {#each app.playlists as p (p.id)}
               <tr class="row"><td><input type="checkbox" class="check" value={p.id} bind:group={picked} disabled={p.managed} aria-label="Select {p.name}"></td>
                 <td>{p.name}</td><td style="color:var(--subdued)">{p.tracks ?? ""}</td><td style="color:var(--subdued);font-size:13px">{p.managed ? "Already a scene" : ""}</td></tr>

@@ -4,6 +4,7 @@
   import PlayerBar from "./components/PlayerBar.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import Toast from "./components/Toast.svelte";
+  import TopBar from "./components/TopBar.svelte";
   import {onKey} from "./lib/keys";
   import {clearSelection} from "./lib/selection.svelte";
   import {app, groupOnPage, path, refresh, sceneOnPage} from "./lib/state.svelte";
@@ -32,6 +33,7 @@
 
 <div class="app">
   <aside class="side"><Sidebar /></aside>
+  <TopBar />
   <main class="panel content" id="main" bind:this={main}>
     {#if app.loaded}
       {#key path()}

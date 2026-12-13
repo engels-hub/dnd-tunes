@@ -2,8 +2,9 @@
   import {findSimilar, playFrom, trackMenu} from "../lib/actions";
   import {draggable, droppable, lowerHalf} from "../lib/dnd";
   import {moveTracks, removeFromScene} from "../lib/edits";
+  import {fits} from "../lib/intensity";
   import {fmtDur, plural} from "../lib/format";
-  import {player} from "../lib/player.svelte";
+  import {player, bandOfScene} from "../lib/player.svelte";
   import {chosen, select, selected, selectOnly} from "../lib/selection.svelte";
   import {app, sceneOnPage} from "../lib/state.svelte";
   import {anchor} from "../lib/ui.svelte";
@@ -43,11 +44,10 @@
 </script>
 
 <table class="tl">
-  <thead><tr><th class="num">#</th><th>Title</th><th class="hide-sm" style="width:38%">Tags</th><th class="hide-sm" style="width:88px">Energy</th><th class="dur"><Icon name="clock" /></th><th class="act"></th></tr></thead>
+  <thead><tr><th class="num">#</th><th>Title</th><th class="hide-sm" style="width:30%">Tags</th><th class="hide-sm energy">Energy</th><th class="dur"><Icon name="clock" /></th><th class="act"></th></tr></thead>
   <tbody>
-    <tr class="spacer"><td colspan="6"></td></tr>
     {#each rows as t, i (t.uri)}
-      <tr class={["row", chosen.has(t.uri) && "selected", player.uris.includes(t.uri) && "playing"]} data-uri={t.uri}
+      <tr class={["row", chosen.has(t.uri) && "selected", player.uris.includes(t.uri) && "playing", scene && !fits(t, bandOfScene(sceneOnPage()!)) && "muted"]} data-uri={t.uri}
         {@attach drag(t)} {@attach drop(t)}
         onclick={e => { if (!onControl(e)) select(t.uri, e); }}
         ondblclick={e => { if (!onControl(e)) playFrom(i); }}
@@ -57,8 +57,8 @@
         <td class="title-cell"><div class="tc">
           {#if t.image}<img class="thumb" src={t.image} alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false">{:else}<span class="thumb"><Icon name="note" /></span>{/if}
           <div style="min-width:0"><div class="n">{t.name}</div><div class="a">{t.artist}</div></div></div></td>
-        <td class="hide-sm"><Tags tags={t.tags} /></td>
-        <td class="hide-sm">{#if energy(t.features) === null}<span style="color:var(--dim)">–</span>{:else}<div class="meter" title={t.features}><i style="width:{energy(t.features)}%"></i></div>{/if}</td>
+        <td class="hide-sm"><Tags tags={t.tags} max={2} /></td>
+        <td class="hide-sm energy">{#if energy(t.features) === null}<span style="color:var(--dim)">–</span>{:else}<div class="meter" title={t.features}><i style="width:{energy(t.features)}%"></i></div>{/if}</td>
         <td class="dur">{t.duration_ms ? fmtDur(t.duration_ms) : ""}</td>
         <td class="act"><span class="hover">
           <button class="row-btn" title="Find tracks that sound like this" aria-label="Similar tracks" onclick={() => findSimilar(t.uri, t.name)}><Icon name="similar" /></button>

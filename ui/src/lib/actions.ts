@@ -1,19 +1,29 @@
 // Commands shared by buttons, menus, shortcuts and the quick switcher.
 import {api} from "./api";
 import {groupHash, plural, sceneHash} from "./format";
-import {addToScene, placeScene, removeFromScene, trackUris} from "./edits";
-import {cue, play} from "./player.svelte";
+import {addToScene, placeScene, removeFromScene} from "./edits";
+import {bandOf, BAND_LABEL, BANDS} from "./intensity";
+import {bandOfScene, cue, play, setBand} from "./player.svelte";
+import type {SceneDetail, Track} from "./types";
 import {app, go, groupNames, inGroup, refresh, sceneOnPage} from "./state.svelte";
 import {busy, menu, modal, picker, toast, type MenuItem, type Point} from "./ui.svelte";
 
-export const playFrom = (index = 0) => busy(() => play(app.rows.map(t => t.uri), index));
+export const playFrom = (index?: number) => busy(() => play(app.rows, index, sceneOnPage() ?? ""));
 
 export const cueScene = (name: string) => busy(async () => {
   // Light the tile up straight away: a cross-fade takes a few seconds.
   const before = app.cued;
   app.cued = name;
-  try { await cue(() => trackUris(name)); }
+  try { await cue(name, async () => (await api<SceneDetail>("get_scene", {scene: name})).tracks); }
   catch (e) { if (app.cued === name) app.cued = before; throw e; }
+});
+
+export const intensityItems = (scene: string, tracks: Track[]): MenuItem[] => BANDS.map(band => {
+  const n = tracks.filter(t => band === "all" || bandOf(t) === band).length;
+  return {label: `${bandOfScene(scene) === band ? "✓ " : ""}${BAND_LABEL[band]} (${n})`, run: () => busy(() => setBand(scene, band))};
+});
+export const sceneLevelMenu = (at: Point, scene: string) => busy(async () => {
+  menu(at, intensityItems(scene, (await api<SceneDetail>("get_scene", {scene})).tracks));
 });
 
 export function findSimilar(uri: string, name: string) {
@@ -138,7 +148,7 @@ export function switcher() {
 export function shortcutsHelp() {
   modal({title: "Shortcuts", confirm: "Done", cancel: false, keys: [
     ["Ctrl K", "Jump to a scene (Shift+Enter plays it)"], ["Space", "Play or pause"], ["← →", "Seek 10 seconds"], ["Shift ← →", "Previous or next track"],
-    ["− =", "Volume down or up"], ["R", "Change repeat"], ["/", "Search tracks"], ["Ctrl A", "Select all tracks"], ["Alt ↑ ↓", "Move selected tracks"],
+    ["− =", "Volume down or up"], ["R", "Change repeat"], ["[ ]", "Lower or raise the intensity"], ["/", "Search tracks"], ["Ctrl A", "Select all tracks"], ["Alt ↑ ↓", "Move selected tracks"],
     ["Del", "Remove selected tracks from the scene"], ["Ctrl Z", "Undo"], ["1 – 9", "Table mode: fade into that scene"], ["?", "This list"],
   ], text: "Drag tracks to reorder them or onto a scene to add them. Drag scenes between groups. Right-click for more."});
 }

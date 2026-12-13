@@ -241,7 +241,7 @@ pub fn call(c: &mut Ctx, name: &str, a: &Value) -> R {
             let u = uris(a, "uris")?;
             if u.is_empty() { return Err("nothing to play".into()); }
             let offset = a["offset"].as_u64().unwrap_or(0).min(u.len() as u64 - 1);
-            c.sp()?.play(req(a, "device_id")?, &u, offset)?;
+            c.sp()?.play(req(a, "device_id")?, &u, offset, a["position_ms"].as_u64().unwrap_or(0))?;
             Ok(json!({"ok": true}))
         }
         "set_repeat" => {
