@@ -13,7 +13,7 @@ Scene playlists for a D&D campaign, without drowning your Spotify in them.
   3. **Clusters**: k-means over those fingerprints groups tracks that sound alike. Name a cluster
      ("Battle & epic") and its tags are proposed for every member.
 
-![Scenes](docs/screenshots/1-scenes.png)
+![Scene page](docs/screenshots/2-scene.png)
 
 ## Requirements
 

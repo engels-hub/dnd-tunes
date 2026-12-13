@@ -126,14 +126,16 @@ fn track_rows(db: &Connection, where_sql: &str, p: Vec<Sql>, min_status: i64, li
            (SELECT group_concat(tag || CASE status WHEN 0 THEN '?' ELSE '' END, ' ') FROM track_tags WHERE uri=t.uri AND status>={min_status}),
            (SELECT group_concat(s.name, ' | ') FROM scene_tracks st JOIN scenes s ON s.id=st.scene_id WHERE st.uri=t.uri),
            (SELECT printf('energy %.2f, valence %.2f, %d bpm, instrumental %.2f', energy, valence, tempo, instrumentalness) FROM features WHERE uri=t.uri AND found=1),
-           (SELECT c.id || CASE WHEN c.label<>'' THEN ' ' || c.label ELSE '' END FROM track_cluster tc JOIN clusters c ON c.id=tc.cluster WHERE tc.uri=t.uri)
+           (SELECT c.id || CASE WHEN c.label<>'' THEN ' ' || c.label ELSE '' END FROM track_cluster tc JOIN clusters c ON c.id=tc.cluster WHERE tc.uri=t.uri),
+           t.album, t.duration_ms
          FROM tracks t WHERE {where_sql} ORDER BY t.artist, t.name LIMIT {limit}"
     );
     let mut st = db.prepare(&sql).map_err(e)?;
     let rows = st.query_map(params_from_iter(p), |r| {
         Ok(json!({"uri": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "artist": r.get::<_, String>(2)?,
                   "tags": r.get::<_, Option<String>>(3)?.unwrap_or_default(), "scenes": r.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                  "features": r.get::<_, Option<String>>(5)?, "cluster": r.get::<_, Option<String>>(6)?}))
+                  "features": r.get::<_, Option<String>>(5)?, "cluster": r.get::<_, Option<String>>(6)?,
+                  "album": r.get::<_, String>(7)?, "duration_ms": r.get::<_, i64>(8)?}))
     }).map_err(e)?.collect::<Result<Vec<_>, _>>().map_err(e)?;
     Ok(json!(rows))
 }
@@ -203,6 +205,18 @@ pub fn call(c: &mut Ctx, name: &str, a: &Value) -> R {
             Ok(json!({"ok": true}))
         }
         "get_scene" => get_scene(c, a),
+        "update_scene" => {
+            let id = scene_id(&c.db, req(a, "scene")?)?;
+            if let Some(n) = s(a, "name") {
+                c.db.execute("UPDATE scenes SET name=?1 WHERE id=?2", params![n, id])
+                    .map_err(|x| if x.to_string().contains("UNIQUE") { format!("a scene named '{n}' already exists") } else { e(x) })?;
+            }
+            if a.get("description").map_or(false, |d| d.is_string()) {
+                c.db.execute("UPDATE scenes SET description=?1 WHERE id=?2", params![a["description"].as_str().unwrap_or("").trim(), id]).map_err(e)?;
+            }
+            let live: Option<String> = c.db.query_row("SELECT spotify_id FROM scenes WHERE id=?1", [id], |r| r.get(0)).map_err(e)?;
+            Ok(json!({"ok": true, "note": if live.is_some() { "scene is live: push_scene to update Spotify" } else { "" }}))
+        }
         "list_scenes" => list_scenes(c, a),
         "delete_scene" => delete_scene(c, a),
         "push_scene" => push_scene(c, a),
@@ -604,9 +618,12 @@ fn get_scene(c: &mut Ctx, a: &Value) -> R {
 fn list_scenes(c: &mut Ctx, a: &Value) -> R {
     let f = match s(a, "state") { Some("draft") => "WHERE spotify_id IS NULL", Some("live") => "WHERE spotify_id IS NOT NULL", _ => "" };
     let mut st = c.db.prepare(&format!(
-        "SELECT s.name, s.description, s.spotify_id, (SELECT count(*) FROM scene_tracks WHERE scene_id=s.id) FROM scenes s {f} ORDER BY s.name COLLATE NOCASE")).map_err(e)?;
+        "SELECT s.name, s.description, s.spotify_id, (SELECT count(*) FROM scene_tracks WHERE scene_id=s.id),
+           (SELECT coalesce(sum(t.duration_ms),0) FROM scene_tracks st JOIN tracks t ON t.uri=st.uri WHERE st.scene_id=s.id)
+         FROM scenes s {f} ORDER BY s.name COLLATE NOCASE")).map_err(e)?;
     let rows = st.query_map([], |r| Ok(json!({"name": r.get::<_, String>(0)?, "description": r.get::<_, String>(1)?,
-        "state": if r.get::<_, Option<String>>(2)?.is_some() {"live"} else {"draft"}, "tracks": r.get::<_, i64>(3)?})))
+        "state": if r.get::<_, Option<String>>(2)?.is_some() {"live"} else {"draft"}, "spotify_id": r.get::<_, Option<String>>(2)?,
+        "tracks": r.get::<_, i64>(3)?, "duration_ms": r.get::<_, i64>(4)?})))
         .map_err(e)?.collect::<Result<Vec<_>, _>>().map_err(e)?;
     Ok(json!(rows))
 }

@@ -69,6 +69,7 @@ fn tools() -> Value {
         t("list_scenes", "List scenes. state: draft | live | all.", json!({"state": str_}), &[]),
         t("get_scene", "A scene with its ordered tracks and their tags.", json!({"scene": str_}), &["scene"]),
         t("create_scene", "Create a draft scene (local only) with an ordered list of tracks.", json!({"name": str_, "description": str_, "uris": uris}), &["name"]),
+        t("update_scene", "Rename a scene and/or change its description.", json!({"scene": str_, "name": str_, "description": str_}), &["scene"]),
         t("add_to_scene", "Append tracks to a scene.", json!({"scene": str_, "uris": uris}), &["scene", "uris"]),
         t("remove_from_scene", "Remove tracks from a scene.", json!({"scene": str_, "uris": uris}), &["scene", "uris"]),
         t("set_scene_order", "Reorder a scene: pass its URIs in the new order.", json!({"scene": str_, "uris": uris}), &["scene", "uris"]),
