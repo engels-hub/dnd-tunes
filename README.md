@@ -2,10 +2,10 @@
 
 Scene playlists for a D&D campaign, without drowning your Spotify in them.
 
-- **Drafts live locally.** Every scene playlist is stored in a small SQLite library. It only becomes a real
+- **Local playlist drafts.** Every scene playlist is stored in a small SQLite library. It only becomes a real
   Spotify playlist when you *push* it, and after the session you *retire* it again. It stays in the library.
-- **Claude builds scenes for you** through an MCP server: it searches your library by tags and sound,
-  drafts scenes, and pushes them when you say so.
+- **Agent accessible** through an MCP server: it can searches your library by tags and sound,
+  draft scenes, and push them when you say so.
 - **Clustering in three layers**, all feeding one *propose → you approve* tag flow:
   1. **Audio features** (energy, valence, tempo, instrumentalness) from ReccoBeats: a fast web lookup.
   2. **Local AI listening**: Essentia models analyze 30 s Deezer previews on your machine and propose
@@ -17,7 +17,7 @@ Scene playlists for a D&D campaign, without drowning your Spotify in them.
 
 ## Requirements
 
-- Linux x86-64 (the audio AI's `essentia-tensorflow` wheels are x86-64 only; everything else is portable)
+- Linux x86-64 (the audio AI's `essentia-tensorflow` is x86-64 only; everything else is portable)
 - Rust toolchain to build (`cargo`)
 - Python 3.9+ with `venv`, only for the optional audio analyzer
 - A Spotify account and a free app on the Spotify developer dashboard (Personal tier)
