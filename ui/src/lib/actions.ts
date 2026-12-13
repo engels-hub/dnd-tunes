@@ -26,6 +26,8 @@ export const sceneLevelMenu = (at: Point, scene: string) => busy(async () => {
   menu(at, intensityItems(scene, (await api<SceneDetail>("get_scene", {scene})).tracks));
 });
 
+export const editStats = (uri: string) => go("#/stats/" + encodeURIComponent(uri));
+
 export function findSimilar(uri: string, name: string) {
   app.similar = {uri, name};
   if (!app.hash.startsWith("#/tracks")) go("#/tracks");
@@ -51,6 +53,7 @@ export function trackMenu(at: Point, uris: string[]) {
     ...(one ? [{label: "Play from here", run: () => playFrom(app.rows.findIndex(t => t.uri === uris[0]))}] : []),
     {label: "Add to scene…", run: () => addToScenePicker(uris)},
     {label: "Add tag…", run: () => addTag(uris)},
+    ...(one ? [{label: "Edit stats…", run: () => editStats(uris[0])}] : []),
     ...(one && row ? [{label: "Find similar", run: () => findSimilar(row.uri, row.name)}] : []),
     ...(scene ? ["-" as const, {label: one ? "Remove from scene" : `Remove ${uris.length} from scene`, danger: true, run: () => removeFromScene(scene, uris)}] : []),
   ]);

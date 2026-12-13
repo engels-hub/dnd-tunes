@@ -49,7 +49,7 @@ fn tools() -> Value {
         t("pending_tags", "Tracks with proposed (unapproved) tags, plus counts per tag/source. source filter: claude|features|audio|cluster.", json!({"limit": int, "source": str_}), &[]),
         t("approve_tags", "Approve pending tags. ONLY when the user confirmed. Narrow with uris, tags and/or source; none = approve everything pending.", json!({"uris": uris, "tags": strs, "source": str_}), &[]),
         t("reject_tags", "Delete pending tags. Narrow with uris, tags and/or source.", json!({"uris": uris, "tags": strs, "source": str_}), &[]),
-        t("remove_tags", "Remove tags (approved or not) from tracks.", json!({"uris": uris, "tags": strs}), &["uris", "tags"]),
+        t("remove_tags", "Remove tags (approved or not) from tracks. Tracks the user edited (user_edited) are locked and skipped.", json!({"uris": uris, "tags": strs}), &["uris", "tags"]),
         t("find_tracks", "Search the local library. all/any/none take tags with GLOB wildcards (\"setting:*\"). Numeric filters: energy_min/max, valence_min/max, tempo_min/max, instrumentalness_min/max, acousticness_min/max, danceability_min/max (ReccoBeats, 0..1, tempo bpm) and aggressive_min/max, relaxed_min/max, instrumental_min/max (audio analyzer, 0..1). Approved tags only unless include_pending.",
           json!({"all": strs, "any": strs, "none": strs, "text": str_, "in_scene": str_, "not_in_scene": str_, "cluster": int, "include_pending": boolean, "limit": int,
                  "energy_min": num, "energy_max": num, "valence_min": num, "valence_max": num, "tempo_min": num, "tempo_max": num,

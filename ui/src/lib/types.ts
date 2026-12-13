@@ -20,7 +20,12 @@ export interface Track {
   features: string | null;
   duration_ms: number;
   image: string | null;
+  /** The user set this track's stats by hand: analyzers and Claude leave it alone. */
+  user_edited?: boolean;
 }
+
+export interface Numbers { energy: number | null; valence: number | null; tempo: number | null }
+export interface Stats { track: Track; auto: Numbers; mine: Numbers }
 
 export interface SceneDetail extends Omit<Scene, "tracks" | "duration_ms"> {
   tracks: Track[];

@@ -34,6 +34,7 @@ const route = () => app.hash.slice(1).split("?");
 export const path = () => route()[0];
 export const params = () => new URLSearchParams(route()[1] || "");
 export const sceneOnPage = () => path().startsWith("/scene/") ? decodeURIComponent(path().slice(7)) : null;
+export const statsOnPage = () => path().startsWith("/stats/") ? decodeURIComponent(path().slice(7)) : null;
 export const groupOnPage = () => path().startsWith("/group/") ? decodeURIComponent(path().slice(7)) : path() === "/table" ? lastTableGroup() : null;
 function lastTableGroup(): string {
   const saved: string | undefined = localStorage.tableGroup;

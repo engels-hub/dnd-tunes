@@ -56,13 +56,14 @@
         <td class="num"><button class="row-btn row-play" title="Play" aria-label="Play {t.name}" onclick={() => playFrom(i)}><Icon name="play" /></button><span>{i + 1}</span></td>
         <td class="title-cell"><div class="tc">
           {#if t.image}<img class="thumb" src={t.image} alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false">{:else}<span class="thumb"><Icon name="note" /></span>{/if}
-          <div style="min-width:0"><div class="n">{t.name}</div><div class="a">{t.artist}</div></div></div></td>
+          <div style="min-width:0"><div class="n">{t.name}{#if t.user_edited}<span class="edited" title="Stats edited by you"><Icon name="edit" /></span>{/if}</div><div class="a">{t.artist}</div></div></div></td>
         <td class="hide-sm"><Tags tags={t.tags} max={2} /></td>
         <td class="hide-sm energy">{#if energy(t.features) === null}<span style="color:var(--dim)">–</span>{:else}<div class="meter" title={t.features}><i style="width:{energy(t.features)}%"></i></div>{/if}</td>
         <td class="dur">{t.duration_ms ? fmtDur(t.duration_ms) : ""}</td>
         <td class="act"><span class="hover">
           <button class="row-btn" title="Find tracks that sound like this" aria-label="Similar tracks" onclick={() => findSimilar(t.uri, t.name)}><Icon name="similar" /></button>
           {#if scene}<button class="row-btn" title="Remove from scene" aria-label="Remove from scene" onclick={() => removeFromScene(sceneOnPage()!, [t.uri])}><Icon name="minus" /></button>
+          <button class="row-btn" title="More" aria-label="More options" onclick={e => trackMenu(anchor(e), [t.uri])}><Icon name="more" /></button>
           {:else}<button class="row-btn" title="More" aria-label="More options" onclick={e => trackMenu(anchor(e), [t.uri])}><Icon name="more" /></button>{/if}
         </span></td>
       </tr>

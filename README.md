@@ -72,6 +72,9 @@ dialog, or by asking Claude. A group's **⋯** menu adds or removes all its scen
 - **Table mode** (a tab at the top) shows a group's scenes as big buttons: press 1-9 to fade across to a scene and loop it.
 - **Intensity** (Low / Medium / High, or `[` and `]`) limits a scene's loop to tracks tagged `intensity:1-2`, `3` or `4-5`. Each scene keeps its own setting.
   Set it on the scene page, in the player, or by right-clicking a scene in Table mode.
+- **Edit stats** (a track's **⋯** or right-click menu) sets its intensity, energy, mood, tempo and tags by
+  hand. An edited track is locked: analysis suggests nothing for it and Claude can't remove its tags.
+  It has a player, so you can listen while you decide.
 
 ### Player
 

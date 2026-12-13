@@ -97,7 +97,9 @@ fn upsert_track(db: &Connection, t: &Track) -> Result<(), String> {
 
 /// Insert a proposed tag; never touches a tag that already exists (approved stays approved).
 fn propose(db: &Connection, uri: &str, tag: &str, source: &str) -> Result<usize, String> {
-    db.execute("INSERT OR IGNORE INTO track_tags(uri,tag,status,source) VALUES(?1,?2,0,?3)", params![uri, norm_tag(tag), source]).map_err(e)
+    // nothing is suggested for a track whose stats the user set
+    db.execute("INSERT OR IGNORE INTO track_tags(uri,tag,status,source) SELECT ?1,?2,0,?3 WHERE NOT EXISTS(SELECT 1 FROM edits WHERE uri=?1)",
+        params![uri, norm_tag(tag), source]).map_err(e)
 }
 
 fn scene_id(db: &Connection, name: &str) -> Result<i64, String> {
@@ -134,21 +136,32 @@ fn unique_scene_name(db: &Connection, base: &str) -> String {
     n
 }
 
+/// "energy 0.42, valence 0.10, 96 bpm, instrumental 0.90", leaving out what isn't known.
+fn describe_sound(energy: Option<f64>, valence: Option<f64>, tempo: Option<f64>, instrumental: Option<f64>) -> Option<String> {
+    let parts: Vec<String> = [energy.map(|v| format!("energy {v:.2}")), valence.map(|v| format!("valence {v:.2}")),
+        tempo.map(|v| format!("{} bpm", v.round())), instrumental.map(|v| format!("instrumental {v:.2}"))].into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
 fn track_rows(db: &Connection, where_sql: &str, p: Vec<Sql>, min_status: i64, limit: i64) -> R {
     let sql = format!(
         "SELECT t.uri,t.name,t.artist,
            (SELECT group_concat(tag || CASE status WHEN 0 THEN '?' ELSE '' END, ' ') FROM track_tags WHERE uri=t.uri AND status>={min_status}),
            (SELECT group_concat(s.name, ' | ') FROM scene_tracks st JOIN scenes s ON s.id=st.scene_id WHERE st.uri=t.uri),
-           (SELECT printf('energy %.2f, valence %.2f, %d bpm, instrumental %.2f', energy, valence, tempo, instrumentalness) FROM features WHERE uri=t.uri AND found=1),
+           coalesce((SELECT energy FROM edits WHERE uri=t.uri), (SELECT energy FROM features WHERE uri=t.uri AND found=1)),
            (SELECT c.id || CASE WHEN c.label<>'' THEN ' ' || c.label ELSE '' END FROM track_cluster tc JOIN clusters c ON c.id=tc.cluster WHERE tc.uri=t.uri),
-           t.album, t.duration_ms, nullif(t.image,'')
+           t.album, t.duration_ms, nullif(t.image,''),
+           coalesce((SELECT valence FROM edits WHERE uri=t.uri), (SELECT valence FROM features WHERE uri=t.uri AND found=1)),
+           coalesce((SELECT tempo FROM edits WHERE uri=t.uri), (SELECT tempo FROM features WHERE uri=t.uri AND found=1)),
+           (SELECT instrumentalness FROM features WHERE uri=t.uri AND found=1),
+           EXISTS(SELECT 1 FROM edits WHERE uri=t.uri)
          FROM tracks t WHERE {where_sql} ORDER BY t.artist, t.name LIMIT {limit}"
     );
     let mut st = db.prepare(&sql).map_err(e)?;
     let rows = st.query_map(params_from_iter(p), |r| {
         Ok(json!({"uri": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "artist": r.get::<_, String>(2)?,
                   "tags": r.get::<_, Option<String>>(3)?.unwrap_or_default(), "scenes": r.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                  "features": r.get::<_, Option<String>>(5)?, "cluster": r.get::<_, Option<String>>(6)?,
+                  "features": describe_sound(r.get(5)?, r.get(10)?, r.get(11)?, r.get(12)?), "user_edited": r.get::<_, bool>(13)?, "cluster": r.get::<_, Option<String>>(6)?,
                   "album": r.get::<_, String>(7)?, "duration_ms": r.get::<_, i64>(8)?, "image": r.get::<_, Option<String>>(9)?}))
     }).map_err(e)?.collect::<Result<Vec<_>, _>>().map_err(e)?;
     Ok(json!(rows))
@@ -168,12 +181,24 @@ pub fn call(c: &mut Ctx, name: &str, a: &Value) -> R {
         "approve_tags" => review_tags(c, a, true),
         "reject_tags" => review_tags(c, a, false),
         "remove_tags" => remove_tags(c, a),
+        // web-UI only: the Edit stats view
+        "get_stats" => get_stats(c, a),
+        "set_stats" => set_stats(c, a),
+        "unlock_stats" => {
+            let u = one_uri(a)?;
+            c.db.execute("DELETE FROM edits WHERE uri=?1", [&u]).map_err(e)?;
+            Ok(json!({"unlocked": u}))
+        }
         // web-UI only (not exposed over MCP): the human adds tags directly as approved
         "user_tag" => {
             let u = uris(a, "uris")?;
             let tags = strs(a, "tags");
             let mut n = 0;
             for x in &u { for t in &tags {
+                // a track has one intensity: setting it replaces whatever was there
+                if norm_tag(t).starts_with("intensity:") {
+                    c.db.execute("DELETE FROM track_tags WHERE uri=?1 AND tag GLOB 'intensity:*'", params![x]).map_err(e)?;
+                }
                 n += c.db.execute("INSERT INTO track_tags(uri,tag,status,source) VALUES(?1,?2,1,'user') ON CONFLICT(uri,tag) DO UPDATE SET status=1",
                     params![x, norm_tag(t)]).map_err(e)?;
             } }
@@ -346,9 +371,40 @@ fn remove_tags(c: &mut Ctx, a: &Value) -> R {
     let u = uris(a, "uris")?;
     let tags: Vec<String> = strs(a, "tags").iter().map(|t| norm_tag(t)).collect();
     if u.is_empty() || tags.is_empty() { return Err("need 'uris' and 'tags'".into()); }
-    let mut n = 0;
-    for x in &u { for t in &tags { n += c.db.execute("DELETE FROM track_tags WHERE uri=?1 AND tag=?2", params![x, t]).map_err(e)?; } }
-    Ok(json!({"removed": n}))
+    let (mut n, mut locked) = (0, 0);
+    for x in &u {
+        if c.db.query_row("SELECT 1 FROM edits WHERE uri=?1", [x], |_| Ok(())).is_ok() { locked += 1; continue; }
+        for t in &tags { n += c.db.execute("DELETE FROM track_tags WHERE uri=?1 AND tag=?2", params![x, t]).map_err(e)?; }
+    }
+    Ok(json!({"removed": n, "skipped_user_edited_tracks": locked}))
+}
+
+fn one_uri(a: &Value) -> Result<String, String> {
+    uris(a, "uris")?.into_iter().next().ok_or_else(|| "missing 'uris'".into())
+}
+
+/// The values behind one track, for the Edit stats view: looked-up ones and the user's own.
+fn get_stats(c: &mut Ctx, a: &Value) -> R {
+    let u = one_uri(a)?;
+    let row = track_rows(&c.db, "t.uri=?", vec![Sql::Text(u.clone())], 1, 1)?;
+    let track = row.get(0).cloned().ok_or("unknown track")?;
+    let numbers = |table: &str, extra: &str| c.db.query_row(&format!("SELECT energy,valence,tempo FROM {table} WHERE uri=?1{extra}"), [&u],
+        |r| Ok(json!({"energy": r.get::<_, Option<f64>>(0)?, "valence": r.get::<_, Option<f64>>(1)?, "tempo": r.get::<_, Option<f64>>(2)?})))
+        .unwrap_or_else(|_| json!({"energy": null, "valence": null, "tempo": null}));
+    Ok(json!({"track": track, "auto": numbers("features", " AND found=1"), "mine": numbers("edits", "")}))
+}
+
+/// Save the user's values: `tags` becomes the track's whole tag list, and the track is locked.
+fn set_stats(c: &mut Ctx, a: &Value) -> R {
+    let u = one_uri(a)?;
+    let tags: Vec<String> = strs(a, "tags").iter().map(|t| norm_tag(t)).filter(|t| !t.is_empty()).collect();
+    let tx = c.db.unchecked_transaction().map_err(e)?;
+    tx.execute("INSERT OR REPLACE INTO edits(uri,energy,valence,tempo) VALUES(?1,?2,?3,?4)",
+        params![u, a["energy"].as_f64(), a["valence"].as_f64(), a["tempo"].as_f64()]).map_err(e)?;
+    tx.execute("DELETE FROM track_tags WHERE uri=?1", [&u]).map_err(e)?;
+    for t in &tags { tx.execute("INSERT OR IGNORE INTO track_tags(uri,tag,status,source) VALUES(?1,?2,1,'user')", params![u, t]).map_err(e)?; }
+    tx.commit().map_err(e)?;
+    Ok(json!({"saved": u}))
 }
 
 fn find_tracks(c: &mut Ctx, a: &Value) -> R {
@@ -387,7 +443,12 @@ fn find_tracks(c: &mut Ctx, a: &Value) -> R {
         ("aggressive", "audio", "aggressive"), ("relaxed", "audio", "relaxed"), ("instrumental", "audio", "instrumental")] {
         for (suf, op) in [("_min", ">="), ("_max", "<=")] {
             if let Some(x) = a[format!("{key}{suf}")].as_f64() {
-                w.push(format!("EXISTS(SELECT 1 FROM {table} z WHERE z.uri=t.uri AND z.{col} {op} ?)"));
+                // the user's own numbers win over the looked-up ones
+                w.push(if matches!(col, "energy" | "valence" | "tempo") {
+                    format!("coalesce((SELECT {col} FROM edits WHERE uri=t.uri), (SELECT {col} FROM {table} WHERE uri=t.uri)) {op} ?")
+                } else {
+                    format!("EXISTS(SELECT 1 FROM {table} z WHERE z.uri=t.uri AND z.{col} {op} ?)")
+                });
                 p.push(Sql::Real(x));
             }
         }

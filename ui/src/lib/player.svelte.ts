@@ -166,6 +166,10 @@ export async function setBand(scene: string, band: Band) {
     else await crossfade(() => send(uris, 0));
   } catch (e) { keepBand(scene, before); throw e; }
 }
+/** Keep the queue being played in step with a track whose stats were edited. */
+export function updateTrack(track: Track) {
+  player.list = player.list.map(t => t.uri === track.uri ? track : t);
+}
 export function stepBand(scene: string, step: -1 | 1) {
   const next = BANDS[BANDS.indexOf(bandOfScene(scene)) + step];
   return next ? setBand(scene, next) : Promise.resolve();

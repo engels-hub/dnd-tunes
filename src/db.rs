@@ -73,7 +73,12 @@ pub fn open() -> Result<Connection, String> {
             cluster INTEGER NOT NULL REFERENCES clusters(id) ON DELETE CASCADE, dist REAL NOT NULL
          ) WITHOUT ROWID;
          CREATE INDEX IF NOT EXISTS idx_tc ON track_cluster(cluster);
-         PRAGMA user_version=3;",
+         -- What the user set by hand. A row here also locks the track: no proposals, no removals.
+         CREATE TABLE IF NOT EXISTS edits(
+            uri TEXT PRIMARY KEY REFERENCES tracks(uri) ON DELETE CASCADE,
+            energy REAL, valence REAL, tempo REAL    -- NULL = use the looked-up value
+         ) WITHOUT ROWID;
+         PRAGMA user_version=4;",
     )
     .map_err(|e| e.to_string())?;
     // v1 -> v2: album art column (no-op error if it already exists)

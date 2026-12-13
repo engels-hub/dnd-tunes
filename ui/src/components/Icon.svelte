@@ -19,6 +19,7 @@
     volume: '<path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7"/>', down: '<path d="m6 9 6 6 6-6"/>',
     table: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
     level: '<path d="M6 20v-6M12 20V9M18 20V4"/>',
+    edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
     library: '<path d="M4 4v16M9 4v16M14 4l6 16"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   };
   export type IconName = keyof typeof PATHS;
